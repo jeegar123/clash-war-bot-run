@@ -1,0 +1,114 @@
+name: Player Bot
+
+# Keeps the /player Discord bot online all the time.
+#
+# Each run stays online for about 5h50m (GitHub stops a job at 6 hours), then
+# logs out and starts the next run itself. A check every 30 minutes starts the
+# bot again if no run is going (for example after a crash or a GitHub outage).
+# Only one bot runs at a time.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  # Scheduled runs only: is a bot run already online or waiting to start?
+  check:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      running: ${{ steps.runs.outputs.running }}
+    steps:
+      - id: runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SELF: ${{ github.run_id }}
+        run: |
+          n=$(gh api "repos/$REPO/actions/workflows/player-bot.yml/runs?per_page=30" \
+            --jq "[.workflow_runs[] | select(.status != \"completed\" and .id != $SELF)] | length")
+          echo "other runs not finished: $n"
+          if [ "$n" -gt 0 ]; then echo "running=true" >> "$GITHUB_OUTPUT"; else echo "running=false" >> "$GITHUB_OUTPUT"; fi
+
+  bot:
+    needs: check
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.check.outputs.running == 'false') }}
+    runs-on: ubuntu-latest
+    environment: war-bot
+    timeout-minutes: 358
+    # One bot at a time: a new run waits until the online one ends.
+    concurrency:
+      group: player-bot
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      # Nothing starts until the bot's secrets are added in Settings.
+      - name: Check secrets
+        id: secrets
+        env:
+          HAS_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN != '' }}
+          HAS_EMAIL: ${{ secrets.COC_EMAIL != '' }}
+          HAS_PASSWORD: ${{ secrets.COC_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = true ] && [ "$HAS_EMAIL" = true ] && [ "$HAS_PASSWORD" = true ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Add DISCORD_BOT_TOKEN, COC_EMAIL and COC_PASSWORD under Settings > Secrets and variables > Actions. Not starting the bot."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # No git credentials left on disk: the bot's code cannot push.
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-bot.txt
+
+      - name: Install
+        if: steps.secrets.outputs.ok == 'true'
+        run: pip install -r requirements-bot.txt
+
+      - name: Run bot
+        id: bot
+        if: steps.secrets.outputs.ok == 'true'
+        # A crash shouldn't stop the restart below.
+        continue-on-error: true
+        run: |
+          start=$(date +%s)
+          trap 'echo "minutes=$(( ($(date +%s) - start) / 60 ))" >> "$GITHUB_OUTPUT"' EXIT
+          python player_bot.py
+        env:
+          RUN_SECONDS: "21000"
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_GUILD_ID: ${{ secrets.DISCORD_GUILD_ID }}
+          COC_EMAIL: ${{ secrets.COC_EMAIL }}
+          COC_PASSWORD: ${{ secrets.COC_PASSWORD }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          COC_KEY_NAME: clash-player-bot-run
+
+      # Start the next run. It waits for this one to end, then goes online.
+      # Only after a full run: if the bot stopped early (crash, bad secret), the
+      # 30-minute check starts it again instead, so a broken bot can't loop.
+      - name: Start next run
+        if: ${{ !cancelled() && steps.bot.outputs.minutes != '' && fromJSON(steps.bot.outputs.minutes) >= 300 }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref_name }}
+        run: gh workflow run player-bot.yml --repo "$REPO" --ref "$REF"
