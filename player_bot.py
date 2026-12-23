@@ -49,8 +49,6 @@ import league_card as lc
 from coc_ip_rotation import rotate_for_current_ip
 from units import Units
 
-import utils.transport
-import utils.session
 log = logging.getLogger("player_bot")
 
 API = "https://api.clashofclans.com/v1"

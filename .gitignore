@@ -1,6 +1,5 @@
+.env
 .venv/
 venv/
 __pycache__/
 *.pyc
-config.bat
-node_modules
