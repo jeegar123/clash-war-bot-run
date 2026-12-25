@@ -1,8 +1,0 @@
-// Clans the website sync copies to Firebase, one per line.
-// Put the clan tag first. The name after it is only a label.
-// To add a clan, add a line. To stop syncing one, delete its line.
-
-#R0RL9UC    Krazy Canucks
-#2LGGYCY8R  Krazy Legends
-#Y9L29VLY   Krazy Feeders
-#2J9GGYVPP  Krazy Dominion

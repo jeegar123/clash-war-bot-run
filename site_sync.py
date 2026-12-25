@@ -37,8 +37,6 @@ log = logging.getLogger("site_sync")
 API = "https://api.clashofclans.com/v1"
 NODE = "admin/clan_live"
 TIMEOUT = 30
-# Krazy Canucks, Krazy Legends, Krazy Feeders, Krazy Dominion
-DEFAULT_TAGS = "#R0RL9UC,#2LGGYCY8R,#Y9L29VLY,#2J9GGYVPP"
 
 
 def norm(tag: str) -> str:
@@ -47,42 +45,29 @@ def norm(tag: str) -> str:
 
 
 def tag_key(tag: str) -> str:
-    """Firebase-safe key for a tag: '#R0RL9UC' -> '_R0RL9UC'."""
+    """Firebase-safe key for a tag: '#ABC123' -> '_ABC123'."""
     return re.sub(r"[.#$\[\]/]", "_", tag or "")
 
 
-CLANS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clans.txt")
-TAG_RE = re.compile(r"^#?[0289PYLQGRJCUV]{3,12}$")  # letters Clash tags use
-
-
-def tags_from_file(path: str = CLANS_FILE) -> list[str]:
-    """Clan tags from clans.txt: the first word of each line is the tag.
-
-    Anything after the tag (like the clan's name) is ignored, and so are blank
-    lines and lines that start with "# " or "//".
-    """
-    try:
-        lines = open(path, encoding="utf-8").read().splitlines()
-    except OSError:
-        return []
-    out: list[str] = []
-    for line in lines:
-        first = (line.split() or [""])[0].upper()
-        if TAG_RE.match(first):
-            out.append(first)
-    return out
-
-
 def site_tags() -> list[str]:
-    """SITE_CLAN_TAGS if set, else clans.txt, else the built-in list."""
-    env = os.environ.get("SITE_CLAN_TAGS", "").strip()
-    parts = re.split(r"[,;\s]+", env) if env else (tags_from_file() or re.split(r"[,;\s]+", DEFAULT_TAGS))
+    """Clan tags from the SITE_CLAN_TAGS secret: commas, spaces or new lines."""
+    raw = os.environ.get("SITE_CLAN_TAGS", "").strip()
     out: list[str] = []
-    for part in parts:
+    for part in re.split(r"[,;\s]+", raw):
         tag = norm(part)
         if tag and tag != "#" and tag not in out:
             out.append(tag)
     return out
+
+
+def mask_tags(tags: list[str]) -> None:
+    """Hide each tag, in every form it could take, from the public Actions log."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    for tag in tags:
+        bare = tag.lstrip("#")
+        for form in (tag, bare, quote(tag, safe=""), tag_key(tag)):
+            print(f"::add-mask::{form}", flush=True)
 
 
 def prune(value: Any) -> Any:
@@ -254,7 +239,7 @@ def build_update(
             data = fetch_clan(token, tag)
         except Exception as exc:  # one clan failing must not stop the others
             failed += 1
-            log.error("%s failed: %s", tag, exc)
+            log.error("clan %s failed: %s", i + 1, exc)
             continue
         if i == 0:
             first = (data.get("memberList") or [{}])[0]
@@ -271,8 +256,8 @@ def build_update(
         # Replaced whole, so players who left the clan disappear.
         update[f"members/{key}"] = members or None
         log.info(
-            "%s %s: level %s, %s, %s members",
-            tag, clan.get("name"), clan.get("level"),
+            "clan %s: level %s, %s, %s members",
+            i + 1, clan.get("level"),
             (clan.get("war_league") or {}).get("name") or "no war league", len(members),
         )
     if update:
@@ -309,6 +294,10 @@ def run(argv: list[str] | None = None) -> int:
             return 1
 
     tags = site_tags()
+    if not tags:
+        log.error("SITE_CLAN_TAGS missing: add it under Settings > Secrets and variables > Actions.")
+        return 1
+    mask_tags(tags)
     update, failed = build_update(token, tags, fetch_daily(base_url), league_icons=fetch_league_icons(token))
     if not update:
         log.error("No clan data fetched (%s/%s failed).", failed, len(tags))

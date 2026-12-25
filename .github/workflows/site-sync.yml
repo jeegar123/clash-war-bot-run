@@ -2,8 +2,8 @@ name: Site Sync
 
 # Copies live clan data (level, war league, members' ranked league, donations)
 # from the Clash of Clans API into the website's Firebase (admin/clan_live).
-# Clans come from clans.txt. Writes nothing back to this repo and saves no
-# artifacts.
+# Clan tags come from the SITE_CLAN_TAGS secret. Writes nothing back to this
+# repo and saves no artifacts.
 
 on:
   schedule:
@@ -30,11 +30,12 @@ jobs:
           HAS_URL: ${{ secrets.FIREBASE_DATABASE_URL != '' }}
           HAS_EMAIL: ${{ secrets.COC_EMAIL != '' }}
           HAS_PASSWORD: ${{ secrets.COC_PASSWORD != '' }}
+          HAS_TAGS: ${{ secrets.SITE_CLAN_TAGS != '' }}
         run: |
-          if [ "$HAS_URL" = true ] && [ "$HAS_EMAIL" = true ] && [ "$HAS_PASSWORD" = true ]; then
+          if [ "$HAS_URL" = true ] && [ "$HAS_EMAIL" = true ] && [ "$HAS_PASSWORD" = true ] && [ "$HAS_TAGS" = true ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Add FIREBASE_DATABASE_URL, COC_EMAIL and COC_PASSWORD under Settings > Secrets and variables > Actions. Not syncing."
+            echo "::notice::Add FIREBASE_DATABASE_URL, SITE_CLAN_TAGS, COC_EMAIL and COC_PASSWORD under Settings > Secrets and variables > Actions. Not syncing."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -61,3 +62,4 @@ jobs:
           COC_PASSWORD: ${{ secrets.COC_PASSWORD }}
           COC_KEY_NAME: clash-site-sync-run
           FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          SITE_CLAN_TAGS: ${{ secrets.SITE_CLAN_TAGS }}
