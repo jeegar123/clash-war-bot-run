@@ -37,6 +37,10 @@ log = logging.getLogger("site_sync")
 API = "https://api.clashofclans.com/v1"
 NODE = "admin/clan_live"
 TIMEOUT = 30
+FIREBASE_SCOPES = [
+    "https://www.googleapis.com/auth/firebase.database",
+    "https://www.googleapis.com/auth/userinfo.email",
+]
 
 
 def norm(tag: str) -> str:
@@ -265,9 +269,37 @@ def build_update(
     return update, failed
 
 
-def push(base_url: str, update: dict[str, Any]) -> None:
+def firebase_token() -> str | None:
+    """Access token for the database, or None when no service account is set.
+
+    A secret that is set but broken is an error, not a reason to write
+    anonymously. The messages never contain the secret.
+    """
+    raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT", "").strip()
+    if not raw:
+        return None
+    # Imported here so nothing changes for a setup without the secret.
+    from google.auth.exceptions import GoogleAuthError
+    from google.auth.transport.requests import Request
+    from google.oauth2 import service_account
+
+    try:
+        creds = service_account.Credentials.from_service_account_info(json.loads(raw), scopes=FIREBASE_SCOPES)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise RuntimeError("FIREBASE_SERVICE_ACCOUNT is not a service account JSON key") from None
+    try:
+        creds.refresh(Request())
+    except GoogleAuthError as exc:
+        raise RuntimeError(f"Firebase sign-in failed ({type(exc).__name__})") from None
+    return creds.token
+
+
+def push(base_url: str, update: dict[str, Any], token: str | None = None) -> None:
     url = f"{base_url.rstrip('/')}/{NODE}.json"
-    resp = requests.patch(url, data=json.dumps(update), headers={"Content-Type": "application/json"}, timeout=60)
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    resp = requests.patch(url, data=json.dumps(update), headers=headers, timeout=60)
     if not resp.ok:
         raise RuntimeError(f"Firebase PATCH {resp.status_code}: {resp.text[:300]}")
 
@@ -305,7 +337,7 @@ def run(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print(json.dumps(update, indent=2, ensure_ascii=False))
     else:
-        push(base_url, update)
+        push(base_url, update, firebase_token())
     log.info("Done clans=%s fail=%s dry_run=%s", len(tags) - failed, failed, args.dry_run)
     return 0
 

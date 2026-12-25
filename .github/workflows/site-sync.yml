@@ -5,9 +5,10 @@ name: Site Sync
 # Clan tags come from the SITE_CLAN_TAGS secret. Writes nothing back to this
 # repo and saves no artifacts.
 
+# The Site runner does this every 15 minutes. This workflow is for a run by hand:
+# GitHub's own schedule started it hours late or not at all.
+
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -63,3 +64,4 @@ jobs:
           COC_KEY_NAME: clash-site-sync-run
           FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
           SITE_CLAN_TAGS: ${{ secrets.SITE_CLAN_TAGS }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

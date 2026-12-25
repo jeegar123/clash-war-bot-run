@@ -27,5 +27,10 @@ export function memoryDb(initial = {}) {
       if (get(path) === null) put(path, value);
       return structuredClone(get(path));
     },
+    async take(path) {
+      const value = structuredClone(get(path));
+      put(path, null);
+      return value;
+    },
   };
 }

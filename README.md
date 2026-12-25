@@ -23,6 +23,13 @@ right away, open **Actions > Player Bot > Run workflow**.
 Never put a token, password or URL with write access in the code: this repo
 can be public.
 
+## Site Runner
+
+Stays online like the bot. It starts the website admin's jobs as soon as a button is
+pressed and copies live clan data to the site every 15 minutes. It needs the
+`FIREBASE_SERVICE_ACCOUNT` secret. To start it by hand: **Actions > Site runner > Run
+workflow**. While it is offline the buttons use Site Jobs.
+
 ## Site Jobs
 
 `.github/workflows/site-jobs.yml` runs the website admin's jobs: `refresh-clans`,

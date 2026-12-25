@@ -3,11 +3,11 @@
 // sign in to developer.clashofclans.com, reuse our key if it fits this IP, else
 // replace it.
 //
-// KEY_NAME is fixed on purpose. The bots own other keys on the same account, and
-// a key is only ever revoked when its name matches exactly.
+// The bots own other keys on the same account, and a key is only ever revoked when
+// its name matches exactly. Machines that can be online together need a name each.
 import { HttpError, logLine, sleep } from './util.js';
 
-export const KEY_NAME = 'clash-site-engine';
+export const KEY_NAME = process.env.COC_KEY_NAME?.trim() || 'clash-site-engine';
 const DEV_BASE = 'https://developer.clashofclans.com/api';
 const MAX_KEYS = 10;
 

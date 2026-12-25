@@ -1,22 +1,10 @@
 // Entry point for .github/workflows/site-jobs.yml. Reads JOB and the inputs from
 // the environment. By hand: JOB=refresh-clans node jobs/run.js
-import { addPlayer } from './add-player.js';
-import { clashClient } from './lib/clash.js';
-import { getClashToken } from './lib/clashToken.js';
+import { createJobs } from './jobs.js';
 import { openDb } from './lib/db.js';
 import { runJob } from './lib/progress.js';
-import { sheetsClient } from './lib/sheets.js';
-import { playerLive } from './player-live.js';
-import { refreshClans } from './refresh-clans.js';
-import { syncSheets } from './sync-sheets.js';
 
-const JOBS = {
-  'refresh-clans': async (context) => refreshClans({ ...context, clash: clashClient(await getClashToken()) }),
-  'add-player': async (context) => addPlayer({ ...context, clash: clashClient(await getClashToken()) }),
-  'player-live': async (context) => playerLive({ ...context, clash: getClashToken().then((token) => clashClient(token)) }),
-  'sync-sheets': async (context) => syncSheets({ ...context, sheets: await sheetsClient() }),
-};
-
+const JOBS = createJobs();
 const { JOB: name, PERIOD: period, TAG: tag, CLAN_ID: clan_id } = process.env;
 if (!Object.hasOwn(JOBS, name ?? '')) {
   console.error('Unknown job. Use one of:', Object.keys(JOBS).join(', '));
