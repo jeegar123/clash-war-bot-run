@@ -94,9 +94,12 @@ jobs:
           trap 'echo "minutes=$(( ($(date +%s) - start) / 60 ))" >> "$GITHUB_OUTPUT"' EXIT
           (
             trap - EXIT
+            # Two sign-ins to the Clash developer site at once end each other, so
+            # this one waits until listen.js below has its key.
+            sleep 45
             while true; do
-              COC_KEY_NAME=clash-site-sync-run timeout 600 python site_sync.py || echo "- Site sync failed. Next try in 15 minutes."
-              sleep 900
+              if COC_KEY_NAME=clash-site-sync-run timeout 600 python site_sync.py; then sleep 900
+              else echo "- Site sync failed. Next try in 2 minutes."; sleep 120; fi
             done
           ) &
           # After a crash it comes back online 15 seconds later.
