@@ -22,6 +22,7 @@ export function battles(items, names) {
     stars: int(b.stars),
     pct: int(b.destructionPercentage),
     opponent: b.opponentName || b.opponentPlayerTag || '?',
+    opponent_tag: b.opponentPlayerTag || null,
     opponent_th: int(b.opponentTownHallLevel) || null,
     time: apiTime(b.battleTimestamp),
     army_code: b.armyShareCode || null,
@@ -62,6 +63,12 @@ export function groupInfo(group, tag) {
     defense_log: tiles(group.defenseLogs),
     members: ranked.map((m) => ({ ...person(m), tag: m.playerTag ?? null, clan: m.clanName || null })),
   };
+}
+
+/** Ranked attacks per week in a league, from any player's finished weeks. null when never played there. */
+export function battleLimit(history, tierId) {
+  const weeks = (history || []).filter((w) => w.leagueTierId === tierId && int(w.maxBattles) > 0);
+  return weeks.length ? int(weeks.sort((a, b) => int(b.leagueSeasonId) - int(a.leagueSeasonId))[0].maxBattles) : null;
 }
 
 export const ACTIVE_WAR = new Set(['preparation', 'inWar', 'warEnded']);

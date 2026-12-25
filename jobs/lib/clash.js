@@ -20,6 +20,7 @@ export function clashClient(token, options = {}) {
     leagueGroup: (player) => get(
       `leaguegroup/${enc(player.currentLeagueGroupTag)}/${enc(player.currentLeagueSeasonId)}?playerTag=${enc(player.tag)}`, 'League group', once,
     ),
+    leagueHistory: (tag) => get(`players/${enc(tag)}/leaguehistory`, 'League history', once),
     war: (tag) => get(`clans/${enc(tag)}/currentwar`, 'Current war', once),
     cwlGroup: (tag) => get(`clans/${enc(tag)}/currentwar/leaguegroup`, 'CWL group', once),
     cwlWar: (tag) => get(`clanwarleagues/wars/${enc(tag)}`, 'CWL war', once),

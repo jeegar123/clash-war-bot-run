@@ -4,7 +4,7 @@
 import { unitCatalog } from './lib/army.js';
 import { clanEvents, clanStays } from './lib/clanHistory.js';
 import {
-  ACTIVE_WAR, battles, clanRank, groupInfo, pickCwlWar, warInfo,
+  ACTIVE_WAR, battleLimit, battles, clanRank, groupInfo, pickCwlWar, warInfo,
 } from './lib/playerLive.js';
 import { normalizeTag, tagToKey } from './lib/util.js';
 
@@ -30,6 +30,18 @@ async function currentWar(clash, tag) {
   const wars = await Promise.all(rounds.slice(-2).reverse().map(async (tags) => (
     (await Promise.allSettled(tags.map((t) => clash.cwlWar(t)))).filter((r) => r.status === 'fulfilled').map((r) => r.value))));
   return { war: pickCwlWar(wars, tag), note };
+}
+
+// The API gives the weekly number of attacks only for finished weeks. A player new to
+// the league has none there, so a few others from the same league group are asked.
+async function weeklyAttacks(clash, player, groupLoad) {
+  const tier = player.leagueTier?.id;
+  const limitOf = async (tag) => battleLimit((await clash.leagueHistory(tag))?.items, tier);
+  const own = await limitOf(player.tag);
+  if (own) return own;
+  const others = ((await groupLoad)?.members || []).map((m) => m.playerTag).filter((t) => t && t !== player.tag).slice(0, 10);
+  const found = await Promise.allSettled(others.map(limitOf));
+  return found.find((r) => r.value)?.value ?? null;
 }
 
 // `clash` may be a promise: signing in takes seconds, so what needs no key starts before it.
@@ -60,9 +72,11 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
 
   const clanTag = player.clan?.tag;
   const inGroup = player.currentLeagueGroupTag && player.currentLeagueSeasonId;
-  const [log, group, clan, war, events, units] = await Promise.all([
+  const groupLoad = inGroup ? extra('league group', () => api.leagueGroup(player)) : null;
+  const [log, group, limit, clan, war, events, units] = await Promise.all([
     extra('battle log', () => api.battleLog(tag)),
-    inGroup ? extra('league group', () => api.leagueGroup(player)) : null,
+    groupLoad,
+    inGroup ? extra('attacks per week', () => weeklyAttacks(api, player, groupLoad)) : null,
     clanTag ? extra('clan rank', () => api.clan(clanTag)) : null,
     clanTag ? extra('war', () => currentWar(api, clanTag)) : null,
     eventsLoad,
@@ -75,7 +89,7 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
       failed,
       profile: player,
       battles: battles(log?.items, units.names),
-      league_group: groupInfo(group, tag),
+      league_group: group && { ...groupInfo(group, tag), attack_limit: limit },
       clan_rank: clanRank(clan, tag),
       war: warInfo(war?.war, tag, clanTag),
       clan_history: events && clanStays(events, player.clan),

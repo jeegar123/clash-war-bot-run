@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { describeArmy, readCatalog } from '../lib/army.js';
 import { HttpError } from '../lib/util.js';
-import { apiTime, battles, clanRank, groupInfo, pickCwlWar, warInfo } from '../lib/playerLive.js';
+import { apiTime, battleLimit, battles, clanRank, groupInfo, pickCwlWar, warInfo } from '../lib/playerLive.js';
 import { playerLive } from '../player-live.js';
 import { memoryDb } from './memoryDb.js';
 
@@ -76,7 +76,8 @@ describe('player numbers', () => {
 describe('playerLive', () => {
   const fail = (status) => async () => { throw new HttpError('no', status); };
   const clash = (extra) => ({
-    player: async (tag) => ({ tag, name: 'Al', clan: { tag: '#CC2' }, currentLeagueGroupTag: '#G', currentLeagueSeasonId: 5 }),
+    player: async (tag) => ({ tag, name: 'Al', clan: { tag: '#CC2' }, currentLeagueGroupTag: '#G', currentLeagueSeasonId: 5, leagueTier: { id: 34 } }),
+    leagueHistory: async () => ({ items: [{ leagueTierId: 34, maxBattles: 24 }] }),
     battleLog: async () => ({ items: [{ attack: true, battleType: 'ranked', armyShareCode: 'u6x59' }] }),
     leagueGroup: async () => ({ members: [{ playerTag: ME, leagueTrophies: 9 }] }),
     clan: async () => ({ members: 1, memberList: [{ tag: ME, clanRank: 1 }] }),
@@ -95,6 +96,21 @@ describe('playerLive', () => {
     expect(db.root.admin_data.unit_pictures).toHaveLength(1);
     expect(db.root.admin.players).toEqual({ _P2L: { is_eligible: true } });
     expect(result.message).toBe('Live data saved.'); // public log: no name or tag
+  });
+  it('takes the weekly attacks from the same league, asking the group when needed', async () => {
+    expect(battleLimit([{ leagueTierId: 33, maxBattles: 18, leagueSeasonId: 9 }, { leagueTierId: 34, maxBattles: 30, leagueSeasonId: 1 }, { leagueTierId: 34, maxBattles: 24, leagueSeasonId: 2 }], 34)).toBe(24);
+    expect(battleLimit(null, 34)).toBeNull();
+    const limit = async (leagueHistory) => {
+      const db = memoryDb({});
+      await run(db, clash({ leagueHistory, leagueGroup: async () => ({ members: [{ playerTag: ME }, { playerTag: '#Q8' }, { playerTag: '#Q9' }] }) }));
+      return db.root.admin_data.player_live._P2L.league_group.attack_limit;
+    };
+    expect(await limit(async () => ({ items: [{ leagueTierId: 34, maxBattles: 24 }] }))).toBe(24);
+    expect(await limit(async (tag) => {
+      if (tag === '#Q8') throw new HttpError('no', 500);
+      return { items: tag === '#Q9' ? [{ leagueTierId: 34, maxBattles: 12 }] : [] };
+    })).toBe(12);
+    expect(await limit(async () => ({ items: [] })) ?? null).toBeNull();
   });
   it('keeps the rest when one part fails, and names it', async () => {
     const db = memoryDb({});
