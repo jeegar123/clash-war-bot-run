@@ -142,8 +142,26 @@ describe('playerLive', () => {
     expect(leagueGroup).toHaveBeenCalledTimes(1);
     const group = () => db.root.admin_data.player_live._P2L.league_group;
     expect(group()).toMatchObject({ rank: 2, weeks_at: 77, members: [{ tag: '#Q8', week: { attacks: 1 } }, { tag: ME, week: { attacks: 1 } }] });
+    await light(clash({ leagueGroup: fail(503), battleLog: fail(503) }));
+    expect(db.root.admin_data.player_live._P2L).toMatchObject({ failed: expect.arrayContaining(['battle log', 'league group']), battles: [{ army: [{ label: 'Troops' }] }], league_group: { rank: 2 } });
     await light(clash({ leagueGroup, player: async (tag) => ({ tag, name: 'Al', currentLeagueGroupTag: '#NEW', currentLeagueSeasonId: 6 }) }));
     expect(group().members.map((m) => Boolean(m.week))).toEqual([false, true]);
+  });
+  it('gives the attacks to the right people when an hourly update changes the order meanwhile', async () => {
+    const db = memoryDb({});
+    const members = [{ playerTag: ME, leagueTrophies: 9 }, { playerTag: '#Q8', leagueTrophies: 7 }];
+    const leagueGroup = async ({ tag }) => {
+      if (tag === '#Q8') db.root.admin_data.player_live._P2L.league_group.members.reverse();
+      return { members, attackLogs: tag === ME ? [{ stars: 3 }, { stars: 3 }] : [{ stars: 1 }] };
+    };
+    await run(db, clash({ leagueGroup }));
+    expect(db.root.admin_data.player_live._P2L.league_group.members.map((m) => [m.tag, m.week.attacks])).toEqual([['#Q8', 1], [ME, 2]]);
+  });
+  it('keeps the named armies when the list of units is not available', async () => {
+    const db = memoryDb({});
+    await run(db, clash());
+    await playerLive({ db, clash: clash(), inputs: { tag: ME }, others: false, history: async () => [], progress: async () => {}, catalog: async () => ({ names: new Map(), pictures: [] }), now: () => 99 });
+    expect(db.root.admin_data.player_live._P2L).toMatchObject({ fetched_at: 99, battles: [{ army: [{ items: [{ name: 'Yeti' }] }] }] });
   });
   it('uses the CWL war when there is no normal one', async () => {
     const db = memoryDb({});

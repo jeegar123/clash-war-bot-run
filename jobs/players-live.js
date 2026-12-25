@@ -6,6 +6,14 @@ import { mapLimit } from './lib/util.js';
 import { playerLive } from './player-live.js';
 
 const AT_ONCE = 3;
+const HOUR = 60 * 60 * 1000;
+
+/** When the next update is due, from the status of the last one. */
+export function nextUpdate(last) {
+  if (!last?.updated_at || last.partial) return 0;
+  // Still "running" without a sign of life for 15 minutes: that runner is gone.
+  return last.updated_at + (last.status === 'running' ? HOUR / 4 : HOUR);
+}
 
 /** The same client, but clans, wars and leagues that players share are read once. */
 export function sharing(clash) {
@@ -38,6 +46,7 @@ export async function playersLive({ db, clash, progress, stopped = () => false, 
     }
     if ((done + failed) % 10 === 0) await progress({ message: 'Updating the clan players', done, total: tags.length });
   });
-  if (!done) throw new Error('No player could be updated.');
-  return { message: `Updated ${done} of ${tags.length} clan players.`, done, total: tags.length };
+  const partial = done + failed < tags.length; // cut off: the next runner starts over at once
+  if (!done && !partial) throw new Error('No player could be updated.');
+  return { message: `Updated ${done} of ${tags.length} clan players.`, done, total: tags.length, partial };
 }

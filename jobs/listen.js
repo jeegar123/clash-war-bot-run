@@ -8,7 +8,7 @@ import { openDb } from './lib/db.js';
 import { runJob } from './lib/progress.js';
 import { QUEUE, createRunner } from './lib/runner.js';
 import { logLine, sleep } from './lib/util.js';
-import { playersLive } from './players-live.js';
+import { nextUpdate, playersLive } from './players-live.js';
 
 // While the database is open to everybody, anybody could start jobs here.
 if (!process.env.FIREBASE_SERVICE_ACCOUNT?.trim()) {
@@ -35,12 +35,10 @@ process.on('SIGINT', stop);
 getToken().catch((err) => logLine(err.message));
 
 // One hour after the last update, also when that was done by an earlier run.
-const HOUR = 60 * 60 * 1000;
 const hourly = (async () => {
   const stopped = () => end.signal.aborted;
   while (!stopped()) {
-    const last = await db.get('admin_data/jobs/players-live').catch(() => ({ updated_at: Date.now() - HOUR + 60000 }));
-    const due = (last?.updated_at ?? 0) + HOUR;
+    const due = await db.get('admin_data/jobs/players-live').then(nextUpdate, () => Infinity); // unreadable: try again in a minute
     if (Date.now() >= due) {
       const run = async (progress) => playersLive({ db, clash: clashClient(await getToken()), progress, stopped });
       if (!await runJob({ name: 'players-live', db, log: logLine, run }).catch(() => false)) token = null;

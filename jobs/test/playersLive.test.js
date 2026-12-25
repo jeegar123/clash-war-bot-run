@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { playersLive, sharing } from '../players-live.js';
+import { nextUpdate, playersLive, sharing } from '../players-live.js';
 import { memoryDb } from './memoryDb.js';
 
 const db = () => memoryDb({ admin: { clans: { 1: { id: 1, tag: '#CC2222', name: 'A', is_active: true }, 2: { id: 2, tag: '#CC8888', name: 'B', is_active: true } } } });
@@ -17,9 +17,18 @@ describe('playersLive', () => {
   });
   it('stops early when the runner ends, and fails when nothing worked', async () => {
     const lookup = vi.fn();
-    await expect(playersLive({ db: db(), clash, lookup, ...quiet, stopped: () => true })).rejects.toThrow('No player');
+    expect(await playersLive({ db: db(), clash, lookup, ...quiet, stopped: () => true })).toMatchObject({ done: 0, partial: true });
     expect(lookup).not.toHaveBeenCalled();
+    const broken = async () => { throw new Error('no'); };
+    await expect(playersLive({ db: db(), clash, lookup: broken, ...quiet })).rejects.toThrow('No player');
     await expect(playersLive({ db: db(), clash: { clan: async () => { throw new Error('x'); } }, lookup, ...quiet })).rejects.toThrow('No clan');
+  });
+  it('is due after an hour, at once when cut off, and soon when the runner died', () => {
+    const at = 1e12;
+    expect(nextUpdate(null)).toBe(0);
+    expect(nextUpdate({ status: 'completed', partial: false, updated_at: at })).toBe(at + 3600000);
+    expect(nextUpdate({ status: 'completed', partial: true, updated_at: at })).toBe(0);
+    expect(nextUpdate({ status: 'running', updated_at: at })).toBe(at + 900000);
   });
   it('asks for a shared clan once', async () => {
     const clan = vi.fn(async () => 1);

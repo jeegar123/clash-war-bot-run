@@ -32,8 +32,9 @@ export async function openDb(env = process.env) {
   return {
     get,
     // Multi-path update: { 'a/b': value, 'c/d': null }. All of it lands, or none.
+    // Without print=silent Firebase sends everything back, which counts as download.
     update: async (updates) => {
-      await fetchJson(at(''), { label: 'Writing to the database', method: 'PATCH', headers: await signed(), body: JSON.stringify(updates) });
+      await fetchJson(`${at('')}${url.search ? '&' : '?'}print=silent`, { label: 'Writing to the database', method: 'PATCH', headers: await signed(), body: JSON.stringify(updates) });
     },
     // Creates path only if it is empty. Returns what is stored there afterwards.
     create: async (path, value) => {

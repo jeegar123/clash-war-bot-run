@@ -89,6 +89,13 @@ describe('db.take and db.follow', () => {
     return openDb({ FIREBASE_DATABASE_URL: `http://127.0.0.1:${server.address().port}/?ns=x` });
   };
 
+  it('saves without getting everything sent back', async () => {
+    let url;
+    const db = await serve((req, res) => { url = req.url; res.writeHead(204).end(); });
+    await db.update({ 'a/b': 1 });
+    expect(url).toBe('/.json?ns=x&print=silent');
+  });
+
   it('takes a value only once', async () => {
     let value = '{"job":"x"}';
     let race = false;

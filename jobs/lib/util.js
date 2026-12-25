@@ -63,6 +63,7 @@ export async function fetchJson(url, {
     let retryAfter = 0;
     try {
       response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeout) });
+      if (response.status === 204) return null;
       if (response.ok) return await response.json();
     } catch (err) {
       error = new HttpError(`${label} failed: ${err.name === 'TimeoutError' ? 'timed out' : 'no usable answer'}`, 0);

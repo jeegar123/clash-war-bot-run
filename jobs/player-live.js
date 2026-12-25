@@ -32,6 +32,11 @@ async function currentWar(clash, tag) {
   return { war: pickCwlWar(wars, tag), note };
 }
 
+// What stays as it was when the API does not answer for it during an hourly update.
+const PARTS = {
+  'battle log': ['battles'], 'league group': ['league_group'], 'clan rank': ['clan_rank'], war: ['war', 'war_note'], 'clan history': ['clan_history'],
+};
+
 // The API gives the weekly number of attacks only for finished weeks. A player new to
 // the league has none there, so a few others from the same league group are asked.
 async function weeklyAttacks(clash, player, groupLoad) {
@@ -93,37 +98,49 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
       const weeks = new Map(toList(last.members).map((m) => [m.tag, m.week]));
       info.members.forEach((m) => { if (weeks.get(m.tag)) m.week = weeks.get(m.tag); });
       info.weeks_at = last.weeks_at ?? null;
+      info.attack_limit ??= last.attack_limit ?? null;
     }
     const me = info.members.find((m) => m.tag === tag);
     if (me) me.week = attackStats(group.attackLogs);
   }
+  const record = {
+    fetched_at: now(),
+    failed,
+    profile: player,
+    battles: battles(log?.items, units.names),
+    league_group: info,
+    clan_rank: clanRank(clan, tag),
+    war: warInfo(war?.war, tag, clanTag),
+    clan_history: events && clanStays(events, player.clan),
+    war_note: war?.note ?? null,
+  };
+  const kept = others ? [] : failed.flatMap((label) => PARTS[label] ?? []);
+  if (!others && !units.names.size) kept.push('battles'); // the armies would lose their names
   await db.update({
-    [path]: {
-      fetched_at: now(),
-      failed,
-      profile: player,
-      battles: battles(log?.items, units.names),
-      league_group: info,
-      clan_rank: clanRank(clan, tag),
-      war: warInfo(war?.war, tag, clanTag),
-      clan_history: events && clanStays(events, player.clan),
-      war_note: war?.note ?? null,
-    },
+    ...Object.fromEntries(Object.entries(record).filter(([name]) => !kept.includes(name)).map(([name, value]) => [`${path}/${name}`, value])),
     ...(units.pictures.length && { 'admin_data/unit_pictures': units.pictures }),
   });
   // The group comes with the attacks of one player only, so the others are asked for
   // theirs. The page shows everything else meanwhile. Who does not answer stays empty.
   if (others && info?.members.length) {
     await progress({ message: 'Reading the attacks of the league group' });
-    const stats = { [`${path}/league_group/weeks_at`]: now() };
-    await mapLimit(info.members, 10, async (member, i) => {
+    const weeks = new Map();
+    await mapLimit(info.members, 10, async (member) => {
       if (!member.tag) return;
       try {
         const logs = member.tag === tag ? group : await api.leagueGroup({ ...player, tag: member.tag });
-        stats[`${path}/league_group/members/${i}/week`] = attackStats(logs?.attackLogs);
+        weeks.set(member.tag, attackStats(logs?.attackLogs));
       } catch { /* shown as unknown */ }
     });
-    await db.update(stats);
+    // The hourly update may have saved a new order, or a new group, in the meantime.
+    const saved = await db.get(`${path}/league_group`);
+    if (saved?.id === info.id) {
+      const stats = { [`${path}/league_group/weeks_at`]: now() };
+      Object.entries(saved.members || {}).forEach(([i, member]) => {
+        if (weeks.has(member?.tag)) stats[`${path}/league_group/members/${i}/week`] = weeks.get(member.tag);
+      });
+      await db.update(stats);
+    }
   }
   return { message: `Live data saved.${failed.length ? ` Could not read: ${failed.join(', ')}.` : ''}`, done: 1, total: 1 };
 }
