@@ -1,10 +1,14 @@
 // Entry point for .github/workflows/site-runner.yml: stays online and starts the
-// admin's jobs the moment a button is pressed. Ends at RUN_UNTIL (unix seconds).
+// admin's jobs the moment a button is pressed. It also updates the live data of all
+// clan players every hour. Ends at RUN_UNTIL (unix seconds).
 import { createJobs } from './jobs.js';
+import { clashClient } from './lib/clash.js';
 import { getClashToken } from './lib/clashToken.js';
 import { openDb } from './lib/db.js';
+import { runJob } from './lib/progress.js';
 import { QUEUE, createRunner } from './lib/runner.js';
 import { logLine, sleep } from './lib/util.js';
+import { playersLive } from './players-live.js';
 
 // While the database is open to everybody, anybody could start jobs here.
 if (!process.env.FIREBASE_SERVICE_ACCOUNT?.trim()) {
@@ -30,6 +34,21 @@ process.on('SIGINT', stop);
 // Signs in before the first button is pressed.
 getToken().catch((err) => logLine(err.message));
 
+// One hour after the last update, also when that was done by an earlier run.
+const HOUR = 60 * 60 * 1000;
+const hourly = (async () => {
+  const stopped = () => end.signal.aborted;
+  while (!stopped()) {
+    const last = await db.get('admin_data/jobs/players-live').catch(() => ({ updated_at: Date.now() - HOUR + 60000 }));
+    const due = (last?.updated_at ?? 0) + HOUR;
+    if (Date.now() >= due) {
+      const run = async (progress) => playersLive({ db, clash: clashClient(await getToken()), progress, stopped });
+      if (!await runJob({ name: 'players-live', db, log: logLine, run }).catch(() => false)) token = null;
+    }
+    for (let i = 0; i < 30 && !stopped(); i++) await sleep(2000);
+  }
+})().catch((err) => logLine(err.message));
+
 let turn = Promise.resolve();
 const drain = () => { turn = turn.then(() => runner.drain()).catch((err) => logLine(err.message)); };
 logLine('Online.');
@@ -38,6 +57,6 @@ while (!end.signal.aborted) {
   if (!end.signal.aborted) await sleep(2000);
 }
 await turn;
-await runner.close();
+await Promise.all([runner.close(), hourly]);
 logLine('Done.');
 process.exit(0);

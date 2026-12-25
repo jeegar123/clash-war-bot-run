@@ -130,6 +130,21 @@ describe('playerLive', () => {
     const saved = db.root.admin_data.player_live._P2L.league_group.members;
     expect(saved.map((m) => m.week)).toEqual([{ attacks: 2, three_stars: 1, avg_pct: 80.5 }, { attacks: 0, three_stars: 0, avg_pct: null }, undefined]);
   });
+  it('keeps the attacks of the others from the last full lookup of the same group', async () => {
+    const db = memoryDb({});
+    const members = [{ playerTag: ME, leagueTrophies: 9 }, { playerTag: '#Q8', leagueTrophies: 7 }];
+    const leagueGroup = vi.fn(async () => ({ members, attackLogs: [{ stars: 3, destructionPercentage: 100 }] }));
+    const light = (api) => playerLive({ db, clash: api, inputs: { tag: ME }, others: false, history: async () => [], progress: async () => {}, catalog: async () => ({ names, pictures: [] }), now: () => 99 });
+    await run(db, clash({ leagueGroup }));
+    leagueGroup.mockClear();
+    members.reverse()[0].leagueTrophies = 20; // the other one is ahead now
+    await light(clash({ leagueGroup }));
+    expect(leagueGroup).toHaveBeenCalledTimes(1);
+    const group = () => db.root.admin_data.player_live._P2L.league_group;
+    expect(group()).toMatchObject({ rank: 2, weeks_at: 77, members: [{ tag: '#Q8', week: { attacks: 1 } }, { tag: ME, week: { attacks: 1 } }] });
+    await light(clash({ leagueGroup, player: async (tag) => ({ tag, name: 'Al', currentLeagueGroupTag: '#NEW', currentLeagueSeasonId: 6 }) }));
+    expect(group().members.map((m) => Boolean(m.week))).toEqual([false, true]);
+  });
   it('uses the CWL war when there is no normal one', async () => {
     const db = memoryDb({});
     const cwlWar = vi.fn(async () => war({ attacksPerMember: undefined }));

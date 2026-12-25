@@ -6,7 +6,7 @@ import { clanEvents, clanStays } from './lib/clanHistory.js';
 import {
   ACTIVE_WAR, attackStats, battleLimit, battles, clanRank, groupInfo, pickCwlWar, warInfo,
 } from './lib/playerLive.js';
-import { mapLimit, normalizeTag, tagToKey } from './lib/util.js';
+import { mapLimit, normalizeTag, tagToKey, toList } from './lib/util.js';
 
 // { war, note }: the current war, else the CWL war, else a note why there is none.
 async function currentWar(clash, tag) {
@@ -44,8 +44,10 @@ async function weeklyAttacks(clash, player, groupLoad) {
   return found.find((r) => r.value)?.value ?? null;
 }
 
+// others: false leaves out the attacks of everybody else in the league group (some 100
+// requests) and keeps the ones from the last full lookup of the same group.
 // `clash` may be a promise: signing in takes seconds, so what needs no key starts before it.
-export async function playerLive({ db, clash, inputs, progress, catalog = unitCatalog, history = clanEvents, now = Date.now }) {
+export async function playerLive({ db, clash, inputs, progress, catalog = unitCatalog, history = clanEvents, others = true, now = Date.now }) {
   const tag = normalizeTag(inputs.tag);
   if (!tag) throw new Error('That is not a valid player tag.');
 
@@ -83,8 +85,18 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
     unitsLoad,
   ]);
 
-  const info = group && { ...groupInfo(group, tag), attack_limit: limit };
   const path = `admin_data/player_live/${tagToKey(tag)}`;
+  const info = group && { ...groupInfo(group, tag), attack_limit: limit, id: `${player.currentLeagueGroupTag} ${player.currentLeagueSeasonId}` };
+  if (info && !others) {
+    const last = await db.get(`${path}/league_group`);
+    if (last?.id === info.id) {
+      const weeks = new Map(toList(last.members).map((m) => [m.tag, m.week]));
+      info.members.forEach((m) => { if (weeks.get(m.tag)) m.week = weeks.get(m.tag); });
+      info.weeks_at = last.weeks_at ?? null;
+    }
+    const me = info.members.find((m) => m.tag === tag);
+    if (me) me.week = attackStats(group.attackLogs);
+  }
   await db.update({
     [path]: {
       fetched_at: now(),
@@ -101,9 +113,9 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
   });
   // The group comes with the attacks of one player only, so the others are asked for
   // theirs. The page shows everything else meanwhile. Who does not answer stays empty.
-  if (info?.members.length) {
+  if (others && info?.members.length) {
     await progress({ message: 'Reading the attacks of the league group' });
-    const stats = {};
+    const stats = { [`${path}/league_group/weeks_at`]: now() };
     await mapLimit(info.members, 10, async (member, i) => {
       if (!member.tag) return;
       try {
