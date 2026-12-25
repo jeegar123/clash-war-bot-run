@@ -37,50 +37,61 @@ const clashOf = (clans, players = {}) => ({
 const quiet = { progress: async () => {}, log: () => {}, now: () => 1000 };
 
 describe('refreshClans', () => {
-  it('updates players, keeps eligibility and extra fields, and adds new players', async () => {
+  const ENTRIES = { 2: { 7: { clan_id: 1, player_id: 7, position: 1 } } };
+
+  it('updates and adds players, and resets eligibility and rosters like Laravel', async () => {
     const db = start();
+    db.root.admin.cwl_roster_entries = structuredClone(ENTRIES);
+    db.root.admin.cwl_rosters = { 2: { id: 2, name: 'One' } };
+    db.root.admin.cwl_published_roster = { clans: 'live' };
     const clash = clashOf({ '#CC2222': ['#P2', '#Q8'], '#CC8888': [] });
     const result = await refreshClans({ db, clash, ...quiet });
-    const { players, players_mapping: mapping } = db.root.admin;
+    const { players, players_mapping: mapping, ...admin } = db.root.admin;
 
-    expect(players._P2).toMatchObject({ name: 'P#P2', is_eligible: true, notes: 'keep me', player_id: 7, in_clan: true });
+    expect(players._P2).toMatchObject({ name: 'P#P2', is_eligible: false, notes: 'keep me', player_id: 7, in_clan: true });
     expect(players._P2.troops).toBeUndefined();
     expect(players._P2.heroes).toHaveLength(1);
     expect(db.root.admin_data.player_details._P2).toEqual({ troops: [{ name: 'Yeti' }] });
     expect(players._Q8).toMatchObject({ is_eligible: false, player_id: 10, clan_tag: '1' });
+    expect(Object.keys(players)).toEqual(['_P2', '_Q8']); // #P9 left
     expect(mapping[10]).toEqual({ id: 10, player_tag: '#Q8', name: 'P#Q8' });
     expect(mapping[7].name).toBe('P#P2');
+    expect(mapping[9].name).toBe('Gone'); // ids are permanent
+    expect(admin.cwl_roster_entries).toBeUndefined();
+    expect(admin).toMatchObject({ cwl_rosters: { 2: { name: 'One' } }, cwl_published_roster: { clans: 'live' } });
     expect(clash.clan).toHaveBeenCalledTimes(2); // not the inactive clan
-    expect(result.message).toContain('Updated 2 of 2 players in 2 of 2 clans. 1 marked as left.');
+    expect(result.message).toBe('Updated 2 of 2 players in 2 of 2 clans. Rosters and eligibility were reset. 1 players who left were removed.');
   });
 
-  it('never deletes a player who left, and clears the mark when they return', async () => {
+  it('keeps a backup of what it removes, and none when nothing was removed', async () => {
     const db = start();
-    const without = clashOf({ '#CC2222': ['#P2'], '#CC8888': [] });
-    await refreshClans({ db, clash: without, ...quiet });
-    expect(db.root.admin.players._P9).toEqual({
-      tag: '#P9', name: 'Gone', clan_tag: '2', player_id: 9, is_eligible: true, in_clan: false, left_at: 1000,
+    db.root.admin.cwl_roster_entries = structuredClone(ENTRIES);
+    const clash = clashOf({ '#CC2222': ['#P2'], '#CC8888': [] });
+    await refreshClans({ db, clash, ...quiet });
+    await refreshClans({ db, clash, ...quiet, now: () => 2000 });
+    expect(Object.keys(db.root.admin_data.refresh_backups)).toEqual(['1000']);
+    expect(db.root.admin_data.refresh_backups[1000]).toEqual({
+      cwl_roster_entries: ENTRIES, eligible: { _P2: true, _P9: true },
+      players: { _P9: { tag: '#P9', name: 'Gone', clan_tag: '2', player_id: 9, is_eligible: true } },
     });
-    await refreshClans({ db, clash: without, ...quiet, now: () => 2000 });
-    expect(db.root.admin.players._P9.left_at).toBe(1000);
-    await refreshClans({ db, clash: clashOf({ '#CC2222': ['#P2', '#P9'], '#CC8888': [] }), ...quiet });
-    expect(db.root.admin.players._P9).toMatchObject({ in_clan: true, clan_tag: '1', is_eligible: true });
-    expect(db.root.admin.players._P9.left_at).toBeUndefined();
   });
 
-  it('marks nobody as left when a clan could not be read', async () => {
+  it('resets nothing when a clan could not be read', async () => {
     const db = start();
+    db.root.admin.cwl_roster_entries = structuredClone(ENTRIES);
     const result = await refreshClans({ db, clash: clashOf({ '#CC2222': ['#P2'] }), ...quiet });
-    expect(db.root.admin.players._P9.in_clan).toBeUndefined();
+    expect(db.root.admin.players).toMatchObject({ _P2: { is_eligible: true }, _P9: { is_eligible: true } });
+    expect(db.root.admin.cwl_roster_entries).toEqual(ENTRIES);
+    expect(result.message).toContain('were not reset');
     expect(result.message).toContain('Clan #CC8888 failed');
   });
 
-  it('carries on when one player fails, and does not mark them as left', async () => {
+  it('carries on when one player fails, and keeps them on the list', async () => {
     const db = start();
     const clash = clashOf({ '#CC2222': ['#P2', '#P9'], '#CC8888': ['#Q8'] }, { '#P9': new Error('Player #P9 failed') });
     const result = await refreshClans({ db, clash, ...quiet });
     expect(result).toMatchObject({ done: 2, total: 3 });
-    expect(db.root.admin.players._P9.in_clan).toBeUndefined();
+    expect(db.root.admin.players._P9).toMatchObject({ name: 'Gone', is_eligible: false });
   });
 
   it('gives different ids to many new players at once and batches the writes', async () => {

@@ -1,13 +1,11 @@
 // Updates every player of the managed clans from the Clash API.
-// Port of Service::insertDataToPlayers, without its "delete everything first".
-//
-// A player who has left all managed clans stays in admin/players, keeps clan_tag
-// (the last managed clan) and is_eligible, and gets:
-//     in_clan: false, left_at: <ms>
-// in_clan is true for current members and missing on rows never refreshed, so
-// readers should test `in_clan === false`. It clears itself if they come back.
+// Port of Service::insertDataToPlayers: like there, a refresh starts the CWL over.
+// The clan rosters are emptied, nobody is eligible, and only players who are in a
+// managed clan now stay on the list. Unlike there, this happens in one write after
+// all clans were read, and what is removed is first kept in
+// admin_data/refresh_backups/<ms>. The published roster on the website stays.
 import { loadMapping, managedClans } from './lib/mapping.js';
-import { departedUpdates, playerUpdates } from './lib/players.js';
+import { playerUpdates, resetUpdates } from './lib/players.js';
 import { logLine, mapLimit, tagToKey } from './lib/util.js';
 
 const CONCURRENCY = 5;
@@ -78,15 +76,17 @@ export async function refreshClans({ db, clash, progress, now = Date.now, log = 
   await flush();
   if (total && !updated) throw new Error(`No player could be updated. ${problems.at(-1)}`);
 
-  let departed = 0;
-  if (clansRead === clans.length && total) {
-    const updates = departedUpdates(existing, new Set([...members.keys()].map(tagToKey)), now());
-    departed = Object.keys(updates).filter((path) => path.endsWith('/in_clan')).length;
-    if (departed) await db.update(updates);
-  }
-
   const parts = [`Updated ${updated} of ${total} players in ${clansRead} of ${clans.length} clans.`];
-  if (departed) parts.push(`${departed} marked as left.`);
+  if (clansRead === clans.length && total) {
+    // Read again: the admin may have changed something in the meantime.
+    const [players, entries] = await Promise.all([db.get('admin/players'), db.get('admin/cwl_roster_entries')]);
+    const reset = resetUpdates(players, entries, new Set([...members.keys()].map(tagToKey)), now());
+    await db.update(reset.updates);
+    parts.push('Rosters and eligibility were reset.');
+    if (reset.removed) parts.push(`${reset.removed} players who left were removed.`);
+  } else {
+    parts.push('Rosters and eligibility were not reset, because a clan could not be read.');
+  }
   if (problems.length) parts.push(`Problems: ${shortList(problems)}`);
   return { message: parts.join(' '), done: updated, total };
 }

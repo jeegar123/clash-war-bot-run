@@ -41,13 +41,30 @@ function presence(key, existing, inClan, now) {
   return { [`${base}/in_clan`]: false, [`${base}/left_at`]: existing?.left_at ?? now };
 }
 
-// Players on file who are in none of the managed clans any more. Only call this
-// when every managed clan was read: otherwise "not seen" proves nothing.
-export function departedUpdates(players, seenKeys, now = Date.now()) {
+/**
+ * Empties the rosters, makes nobody eligible and removes players who are in none of
+ * the managed clans. Only call this when every managed clan was read: otherwise "not
+ * seen" proves nothing. Returns { updates, removed }.
+ */
+export function resetUpdates(players, rosterEntries, seenKeys, now = Date.now()) {
   const updates = {};
+  const gone = {};
+  const eligible = {};
   Object.entries(players || {}).forEach(([key, player]) => {
-    if (!player || seenKeys.has(key) || player.in_clan === false) return;
-    Object.assign(updates, presence(key, player, false, now));
+    if (!player) return;
+    if (player.is_eligible) eligible[key] = true;
+    if (seenKeys.has(key)) {
+      updates[`admin/players/${key}/is_eligible`] = false;
+    } else {
+      gone[key] = player;
+      updates[`admin/players/${key}`] = null;
+      updates[`admin_data/player_details/${key}`] = null;
+    }
   });
-  return updates;
+  const removed = Object.keys(gone).length;
+  updates['admin/cwl_roster_entries'] = null;
+  if (rosterEntries || removed || Object.keys(eligible).length) {
+    updates[`admin_data/refresh_backups/${now}`] = { cwl_roster_entries: rosterEntries ?? null, eligible, players: gone };
+  }
+  return { updates, removed };
 }
