@@ -2,8 +2,8 @@
 // Port of Service::insertDataToPlayers: like there, a refresh starts the CWL over.
 // The clan rosters are emptied, nobody is eligible, and only players who are in a
 // managed clan now stay on the list. Unlike there, this happens in one write after
-// all clans were read, and what is removed is first kept in
-// admin_data/refresh_backups/<ms>. The published roster on the website stays.
+// all clans were read. No copy is kept (owner's decision, 2026-12-25). The published
+// roster on the website stays.
 import { loadMapping, managedClans } from './lib/mapping.js';
 import { playerUpdates, resetUpdates } from './lib/players.js';
 import { logLine, mapLimit, tagToKey } from './lib/util.js';
@@ -79,8 +79,7 @@ export async function refreshClans({ db, clash, progress, now = Date.now, log = 
   const parts = [`Updated ${updated} of ${total} players in ${clansRead} of ${clans.length} clans.`];
   if (clansRead === clans.length && total) {
     // Read again: the admin may have changed something in the meantime.
-    const [players, entries] = await Promise.all([db.get('admin/players'), db.get('admin/cwl_roster_entries')]);
-    const reset = resetUpdates(players, entries, new Set([...members.keys()].map(tagToKey)), now());
+    const reset = resetUpdates(await db.get('admin/players'), new Set([...members.keys()].map(tagToKey)));
     await db.update(reset.updates);
     parts.push('Rosters and eligibility were reset.');
     if (reset.removed) parts.push(`${reset.removed} players who left were removed.`);

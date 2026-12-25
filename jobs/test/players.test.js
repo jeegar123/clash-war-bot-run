@@ -58,22 +58,10 @@ describe('refreshClans', () => {
     expect(mapping[7].name).toBe('P#P2');
     expect(mapping[9].name).toBe('Gone'); // ids are permanent
     expect(admin.cwl_roster_entries).toBeUndefined();
+    expect(db.root.admin_data.refresh_backups).toBeUndefined();
     expect(admin).toMatchObject({ cwl_rosters: { 2: { name: 'One' } }, cwl_published_roster: { clans: 'live' } });
     expect(clash.clan).toHaveBeenCalledTimes(2); // not the inactive clan
     expect(result.message).toBe('Updated 2 of 2 players in 2 of 2 clans. Rosters and eligibility were reset. 1 players who left were removed.');
-  });
-
-  it('keeps a backup of what it removes, and none when nothing was removed', async () => {
-    const db = start();
-    db.root.admin.cwl_roster_entries = structuredClone(ENTRIES);
-    const clash = clashOf({ '#CC2222': ['#P2'], '#CC8888': [] });
-    await refreshClans({ db, clash, ...quiet });
-    await refreshClans({ db, clash, ...quiet, now: () => 2000 });
-    expect(Object.keys(db.root.admin_data.refresh_backups)).toEqual(['1000']);
-    expect(db.root.admin_data.refresh_backups[1000]).toEqual({
-      cwl_roster_entries: ENTRIES, eligible: { _P2: true, _P9: true },
-      players: { _P9: { tag: '#P9', name: 'Gone', clan_tag: '2', player_id: 9, is_eligible: true } },
-    });
   });
 
   it('resets nothing when a clan could not be read', async () => {
