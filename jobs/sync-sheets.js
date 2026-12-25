@@ -1,5 +1,6 @@
 // Imports CWL stats from the monthly Google Sheets listed in the index sheet.
-// Port of GoogleSheetController@syncAllData; with a `period` it does one sheet.
+// Port of GoogleSheetController@syncAllData; with a `period` it does one sheet,
+// and with the period `new` only the sheets that were never imported.
 // Rows are only ever added or replaced. A sheet without usable rows changes
 // nothing, so stats already stored for that month stay.
 import { loadMapping } from './lib/mapping.js';
@@ -57,7 +58,8 @@ export async function syncSheets({
   db, sheets, inputs = {}, progress, env = process.env, wait = sleep, now = Date.now, log = logLine,
 }) {
   const only = String(inputs.period || '').trim();
-  if (only && !PERIOD_RE.test(only)) throw new Error('That is not a valid period.');
+  const onlyNew = only === 'new';
+  if (only && !onlyNew && !PERIOD_RE.test(only)) throw new Error('That is not a valid period.');
   await progress({ message: 'Reading the index sheet', done: 0, total: 0 });
 
   const { entries, skipped } = await readIndex(sheets, env);
@@ -74,7 +76,14 @@ export async function syncSheets({
     });
   await db.update({ 'admin_data/sheets/index': index });
 
-  const todo = only ? entries.filter((e) => periodKey(e) === only) : entries;
+  const done = new Set(index.filter((e) => e.synced_at).map(periodKey));
+  let todo = entries;
+  if (onlyNew) todo = entries.filter((e) => !done.has(periodKey(e)));
+  else if (only) todo = entries.filter((e) => periodKey(e) === only);
+  if (onlyNew && !todo.length) {
+    const notes = skipped.map((s) => ` Skipped ${s}.`).join('');
+    return { message: `No new sheets. All ${entries.length} are already imported.${notes}`, done: 0, total: 0 };
+  }
   if (!todo.length) throw new Error(`The index sheet has no sheet for ${only}.`);
 
   const clans = toList(await db.get('admin/clans'));

@@ -124,6 +124,16 @@ describe('syncSheets', () => {
     expect(result.message).toContain('2026_7: HTTP 403');
   });
 
+  it('imports only sheets that were never imported', async () => {
+    const db = seed();
+    await run(db, { old: [HEADERS, ['Before', '#P2L', '15']], new: new Error('not ready') });
+    const result = await run(db, { old: new Error('must not be read'), new: [HEADERS, ['Now', '#P2L', '16']] }, { period: 'new' });
+    expect(result.message).toMatch(/from 1 of 1 sheets/);
+    expect(Object.keys(db.root.admin_data.cwl_periods)).toHaveLength(2);
+    const again = await run(db, { old: new Error('no'), new: new Error('no') }, { period: 'new' });
+    expect(again.message).toMatch(/^No new sheets/);
+  });
+
   it('rejects a bad or unknown period', async () => {
     await expect(run(seed(), {}, { period: '../x' })).rejects.toThrow('not a valid period');
     await expect(run(seed(), {}, { period: '2020_1' })).rejects.toThrow('no sheet for 2020_1');
