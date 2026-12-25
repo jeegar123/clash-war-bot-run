@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { describeArmy } from '../lib/army.js';
+import { describeArmy, readCatalog } from '../lib/army.js';
 import { HttpError } from '../lib/util.js';
 import { apiTime, battles, clanRank, groupInfo, pickCwlWar, warInfo } from '../lib/playerLive.js';
 import { playerLive } from '../player-live.js';
@@ -17,11 +17,17 @@ const war = (extra) => ({
 describe('army codes', () => {
   it('lists heroes with gear, troops, spells and the clan castle', () => {
     expect(describeArmy('h0m1p1e2_7u6x59-2x4s3x5i1x59d1x5', names)).toEqual([
-      { label: 'Heroes', text: 'King (Owl, Vial, Equipment 7)' },
-      { label: 'Troops', text: '6× Yeti, 2× Troop 4' },
-      { label: 'Spells', text: '3× Rage' },
-      { label: 'Clan castle', text: '1× Yeti, 1× Rage' },
+      { label: 'Heroes', items: [{ name: 'King', gear: ['Owl', 'Vial', 'Equipment 7'] }] },
+      { label: 'Troops', items: [{ name: 'Yeti', count: 6 }, { name: 'Troop 4', count: 2 }] },
+      { label: 'Spells', items: [{ name: 'Rage', count: 3 }] },
+      { label: 'Clan castle', items: [{ name: 'Yeti', count: 1 }, { name: 'Rage', count: 1 }] },
     ]);
+  });
+  it('reads home units and their pictures from the catalog', () => {
+    const { names: map, pictures } = readCatalog({ troops: [{ id: 1, name: 'A', slug: 'a.webp' }, { id: 2, name: 'B', village_type: 'builder', slug: 'b' }], pets: [{ id: 3, name: 'P' }] });
+    expect([...map]).toEqual([[1, 'A'], [3, 'P']]);
+    expect(pictures).toEqual([{ name: 'A', kind: 'troops', icon: 'https://assets.clashperk.com/a.webp' }]);
+    expect(readCatalog(null)).toEqual({ names: new Map(), pictures: [] });
   });
   it('gives nothing for a missing or odd code', () => {
     [null, '', '???', 'u-x'].forEach((code) => expect(describeArmy(code, names)).toEqual([]));
@@ -43,8 +49,10 @@ describe('player numbers', () => {
   it('finds the clan rank and the league group place', () => {
     expect(clanRank({ members: 40, memberList: [{ tag: ME, clanRank: 4, previousClanRank: 6 }] }, ME)).toEqual({ rank: 4, previous: 6, size: 40 });
     expect(clanRank(null, ME)).toBeNull();
-    const group = { members: [{ playerTag: ME, leagueTrophies: 90 }, { playerTag: '#A', playerName: 'Top', leagueTrophies: 120 }], attackLogs: [{ trophies: 40 }, { trophies: 30 }], defenseLogs: [{ trophies: 20 }] };
+    const group = { members: [{ playerTag: ME, leagueTrophies: 90 }, { playerTag: '#A', playerName: 'Top', leagueTrophies: 120 }], attackLogs: [{ trophies: 40, stars: 3, creationTime: '20261225T100000.000Z' }, { trophies: 30, creationTime: '20261224T100000.000Z' }], defenseLogs: [{ trophies: 20 }] };
     expect(groupInfo(group, ME)).toMatchObject({ rank: 2, size: 2, total: 90, attacks: 2, attack_trophies: 70, defense_trophies: 20, above: { name: 'Top', trophies: 120 } });
+    expect(groupInfo(group, ME).attack_log.map((b) => b.trophies)).toEqual([30, 40]);
+    expect(groupInfo(group, ME).members.map((m) => m.tag)).toEqual(['#A', ME]);
     expect(groupInfo(group, '#Z')).toMatchObject({ rank: null, total: 90 });
   });
   it('reads war attacks from either side, and a player who is not in the war', () => {
@@ -74,21 +82,24 @@ describe('playerLive', () => {
     clan: async () => ({ members: 1, memberList: [{ tag: ME, clanRank: 1 }] }),
     war: async () => war(), cwlGroup: fail(404), cwlWar: fail(404), ...extra,
   });
-  const run = (db, api, tag = ME) => playerLive({ db, clash: api, inputs: { tag }, progress: async () => {}, names: async () => names, now: () => 77 });
+  const joined = [{ type: 'join', time: '2026-01-01T00:00:00Z', clan: { name: 'Us', tag: '#CC2' } }];
+  const run = (db, api, tag = ME, history = async () => joined) => playerLive({ db, history, clash: api, inputs: { tag }, progress: async () => {}, catalog: async () => ({ names, pictures: [{ name: 'Yeti', kind: 'troops', icon: 'https://a/y' }] }), now: () => 77 });
 
   it('saves everything under the player and touches nothing else', async () => {
     const db = memoryDb({ admin: { players: { _P2L: { is_eligible: true } } } });
     const result = await run(db, clash(), 'p2l');
     const saved = db.root.admin_data.player_live._P2L;
     expect(saved).toMatchObject({ fetched_at: 77, profile: { name: 'Al' }, league_group: { rank: 1 }, clan_rank: { rank: 1 }, war: { position: 3 } });
-    expect(saved.battles[0].army).toEqual([{ label: 'Troops', text: '6× Yeti' }]);
+    expect(saved.clan_history).toMatchObject([{ tag: '#CC2', joined: Date.UTC(2026, 0, 1), current: true }]);
+    expect(saved.battles[0].army).toEqual([{ label: 'Troops', items: [{ name: 'Yeti', count: 6 }] }]);
+    expect(db.root.admin_data.unit_pictures).toHaveLength(1);
     expect(db.root.admin.players).toEqual({ _P2L: { is_eligible: true } });
     expect(result.message).toBe('Live data saved.'); // public log: no name or tag
   });
   it('keeps the rest when one part fails, and names it', async () => {
     const db = memoryDb({});
-    const result = await run(db, clash({ battleLog: fail(503), war: fail(403) }));
-    expect(result.message).toContain('battle log');
+    const result = await run(db, clash({ battleLog: fail(503), war: fail(403) }), ME, fail(500));
+    expect(result.message).toContain('clan history, battle log');
     expect(db.root.admin_data.player_live._P2L).toMatchObject({ war_note: expect.stringContaining('private'), clan_rank: { rank: 1 } });
   });
   it('uses the CWL war when there is no normal one', async () => {

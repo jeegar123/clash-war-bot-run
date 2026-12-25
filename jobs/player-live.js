@@ -1,7 +1,8 @@
 // Everything the Clash API knows about one player right now, for the admin's
-// Player Details page. Only writes admin_data/player_live/<player>: the player
-// list, eligibility and rosters stay as they are.
-import { unitNames } from './lib/army.js';
+// Player Details page. Only writes admin_data/player_live/<player> and the unit
+// pictures in admin_data/unit_pictures: the player list, eligibility and rosters stay as they are.
+import { unitCatalog } from './lib/army.js';
+import { clanEvents, clanStays } from './lib/clanHistory.js';
 import {
   ACTIVE_WAR, battles, clanRank, groupInfo, pickCwlWar, warInfo,
 } from './lib/playerLive.js';
@@ -31,17 +32,10 @@ async function currentWar(clash, tag) {
   return { war: pickCwlWar(wars, tag), note };
 }
 
-export async function playerLive({ db, clash, inputs, progress, names = unitNames, now = Date.now }) {
+// `clash` may be a promise: signing in takes seconds, so what needs no key starts before it.
+export async function playerLive({ db, clash, inputs, progress, catalog = unitCatalog, history = clanEvents, now = Date.now }) {
   const tag = normalizeTag(inputs.tag);
   if (!tag) throw new Error('That is not a valid player tag.');
-  await progress({ message: 'Asking the Clash API', done: 0, total: 0 });
-  let player;
-  try {
-    player = await clash.player(tag);
-  } catch (err) {
-    if (err.status === 404) throw new Error(`No player with the tag ${tag} was found.`, { cause: err });
-    throw err;
-  }
 
   // The profile is enough for a page. Anything else that fails is named, not hidden.
   const failed = [];
@@ -53,14 +47,26 @@ export async function playerLive({ db, clash, inputs, progress, names = unitName
       return null;
     }
   };
+  const unitsLoad = catalog();
+  const eventsLoad = extra('clan history', () => history(tag));
+  const [api] = await Promise.all([clash, progress({ message: 'Asking the Clash API', done: 0, total: 0 })]);
+  let player;
+  try {
+    player = await api.player(tag);
+  } catch (err) {
+    if (err.status === 404) throw new Error(`No player with the tag ${tag} was found.`, { cause: err });
+    throw err;
+  }
+
   const clanTag = player.clan?.tag;
   const inGroup = player.currentLeagueGroupTag && player.currentLeagueSeasonId;
-  const [log, group, clan, war, unitMap] = await Promise.all([
-    extra('battle log', () => clash.battleLog(tag)),
-    inGroup ? extra('league group', () => clash.leagueGroup(player)) : null,
-    clanTag ? extra('clan rank', () => clash.clan(clanTag)) : null,
-    clanTag ? extra('war', () => currentWar(clash, clanTag)) : null,
-    names(),
+  const [log, group, clan, war, events, units] = await Promise.all([
+    extra('battle log', () => api.battleLog(tag)),
+    inGroup ? extra('league group', () => api.leagueGroup(player)) : null,
+    clanTag ? extra('clan rank', () => api.clan(clanTag)) : null,
+    clanTag ? extra('war', () => currentWar(api, clanTag)) : null,
+    eventsLoad,
+    unitsLoad,
   ]);
 
   await db.update({
@@ -68,12 +74,14 @@ export async function playerLive({ db, clash, inputs, progress, names = unitName
       fetched_at: now(),
       failed,
       profile: player,
-      battles: battles(log?.items, unitMap),
+      battles: battles(log?.items, units.names),
       league_group: groupInfo(group, tag),
       clan_rank: clanRank(clan, tag),
       war: warInfo(war?.war, tag, clanTag),
+      clan_history: events && clanStays(events, player.clan),
       war_note: war?.note ?? null,
     },
+    ...(units.pictures.length && { 'admin_data/unit_pictures': units.pictures }),
   });
   return { message: `Live data saved.${failed.length ? ` Could not read: ${failed.join(', ')}.` : ''}`, done: 1, total: 1 };
 }

@@ -13,7 +13,7 @@ import { syncSheets } from './sync-sheets.js';
 const JOBS = {
   'refresh-clans': async (context) => refreshClans({ ...context, clash: clashClient(await getClashToken()) }),
   'add-player': async (context) => addPlayer({ ...context, clash: clashClient(await getClashToken()) }),
-  'player-live': async (context) => playerLive({ ...context, clash: clashClient(await getClashToken()) }),
+  'player-live': async (context) => playerLive({ ...context, clash: getClashToken().then((token) => clashClient(token)) }),
   'sync-sheets': async (context) => syncSheets({ ...context, sheets: await sheetsClient() }),
 };
 

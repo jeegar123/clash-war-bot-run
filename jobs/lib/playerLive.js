@@ -36,7 +36,12 @@ export function clanRank(clan, tag) {
   return me ? { rank: int(me.clanRank), previous: int(me.previousClanRank), size: int(clan.members) || members.length } : null;
 }
 
-/** This week's ranked league group: place, totals and who is ahead. */
+// One tile of the bot's Battle Log picture, oldest first like in the game.
+const tiles = (rows) => (rows || []).map((r) => ({
+  stars: int(r.stars), pct: int(r.destructionPercentage), trophies: int(r.trophies), opponent: r.opponentName || '?', time: apiTime(r.creationTime),
+})).sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
+
+/** This week's ranked league group: place, totals, every battle and all players. */
 export function groupInfo(group, tag) {
   if (!group) return null;
   const ranked = [...(group.members || [])].sort((a, b) => int(b.leagueTrophies) - int(a.leagueTrophies));
@@ -53,6 +58,9 @@ export function groupInfo(group, tag) {
     defense_trophies: total(group.defenseLogs),
     above: at > 0 ? person(ranked[at - 1]) : null,
     leader: person(ranked[0]),
+    attack_log: tiles(group.attackLogs),
+    defense_log: tiles(group.defenseLogs),
+    members: ranked.map((m) => ({ ...person(m), tag: m.playerTag ?? null, clan: m.clanName || null })),
   };
 }
 
