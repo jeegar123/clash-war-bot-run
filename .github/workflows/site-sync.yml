@@ -61,7 +61,7 @@ jobs:
         env:
           COC_EMAIL: ${{ secrets.COC_EMAIL }}
           COC_PASSWORD: ${{ secrets.COC_PASSWORD }}
-          COC_KEY_NAME: clash-site-sync-run
+          COC_KEY_NAME: clash-site-engine # not the runner's key: a second machine would replace it
           FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
           SITE_CLAN_TAGS: ${{ secrets.SITE_CLAN_TAGS }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

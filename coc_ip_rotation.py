@@ -172,7 +172,6 @@ def rotate_for_current_ip(
     ip = ip_from_temporary_token(temp)
     extra = public_ipv4()
     ips = [ip] + ([extra] if extra and extra != ip else [])
-    log.info("Runner IP (as seen by CoC): %s extra=%s", ip, extra)
 
     keys = list_keys(session)
     ours = [k for k in keys if k.get("name") == key_name]
@@ -181,14 +180,14 @@ def rotate_for_current_ip(
     for key in ours:
         token = key.get("key")
         if token and any(_key_has_ip(key, candidate) for candidate in ips):
-            log.info("Reusing existing key %s for IPs %s", key.get("id"), ips)
+            log.info("Reusing the %s key", key_name)
             return str(token), ip
 
     for key in ours:
         kid = key.get("id")
         if not kid:
             continue
-        log.info("Revoking stale key %s (IPs=%s)", kid, key.get("cidrRanges"))
+        log.info("Revoking the old %s key", key_name)
         revoke_key(session, str(kid))
 
     remaining = len(others)
@@ -204,9 +203,9 @@ def rotate_for_current_ip(
     for key in keys:
         listed = key.get("key")
         if listed and key.get("name") == key_name and any(_key_has_ip(key, candidate) for candidate in ips):
-            log.info("Created key %s for IPs %s", key_name, ips)
+            log.info("Created a new %s key", key_name)
             return str(listed), ip
-    log.info("Created key %s for IPs %s (using create response)", key_name, ips)
+    log.info("Created a new %s key (using the create response)", key_name)
     return token, ip
 
 

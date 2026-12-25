@@ -4,8 +4,8 @@ name: Site runner
 # start at once instead of waiting for a new GitHub machine. It also copies live
 # clan data to the site every 15 minutes (site_sync.py).
 #
-# Each run stays online for about 5h50m (GitHub stops a job at 6 hours), then
-# starts the next run itself. While none is online the buttons use site-jobs.yml.
+# Each run stays online for about 5h35m, finishes the running job (GitHub stops
+# at 6 hours), then starts the next run itself. While none is online the buttons use site-jobs.yml.
 #
 # This repo and its logs are public: no tags, links or ids in code or output.
 
@@ -90,7 +90,7 @@ jobs:
         continue-on-error: true
         run: |
           start=$(date +%s)
-          export RUN_UNTIL=$(( start + 21000 ))
+          export RUN_UNTIL=$(( start + 20100 ))
           trap 'echo "minutes=$(( ($(date +%s) - start) / 60 ))" >> "$GITHUB_OUTPUT"' EXIT
           (
             trap - EXIT
@@ -116,7 +116,7 @@ jobs:
 
       # Only after a full run, so a broken one can't start itself over and over.
       - name: Start next run
-        if: ${{ !cancelled() && steps.online.outputs.minutes != '' && fromJSON(steps.online.outputs.minutes) >= 300 }}
+        if: ${{ !cancelled() && steps.online.outputs.minutes != '' && fromJSON(steps.online.outputs.minutes) >= 290 }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

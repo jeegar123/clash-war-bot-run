@@ -12,7 +12,7 @@ export async function runJob({ name, db, run, now = Date.now, log = logLine }) {
     await report('running');
     const result = await run((patch) => report('running', patch));
     await report('completed', result);
-    log(result.message);
+    log(`Job ${name} completed.`); // the message can hold names, and the log is public
     return true;
   } catch (err) {
     const message = String(err?.message || err).slice(0, 500);
