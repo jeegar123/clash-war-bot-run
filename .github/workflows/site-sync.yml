@@ -1,0 +1,63 @@
+name: Site Sync
+
+# Copies live clan data (level, war league, members' ranked league, donations)
+# from the Clash of Clans API into the website's Firebase (admin/clan_live).
+# Writes nothing back to this repo and saves no artifacts.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    environment: war-bot
+    timeout-minutes: 10
+    steps:
+      # Nothing runs until the secrets are added in Settings.
+      - name: Check secrets
+        id: secrets
+        env:
+          HAS_URL: ${{ secrets.FIREBASE_DATABASE_URL != '' }}
+          HAS_EMAIL: ${{ secrets.COC_EMAIL != '' }}
+          HAS_PASSWORD: ${{ secrets.COC_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_URL" = true ] && [ "$HAS_EMAIL" = true ] && [ "$HAS_PASSWORD" = true ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Add FIREBASE_DATABASE_URL, COC_EMAIL and COC_PASSWORD under Settings > Secrets and variables > Actions. Not syncing."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # No git credentials left on disk: the sync's code cannot push.
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        if: steps.secrets.outputs.ok == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Sync clan data to site
+        if: steps.secrets.outputs.ok == 'true'
+        run: python site_sync.py
+        env:
+          COC_EMAIL: ${{ secrets.COC_EMAIL }}
+          COC_PASSWORD: ${{ secrets.COC_PASSWORD }}
+          COC_KEY_NAME: clash-site-sync-run
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          SITE_CLAN_TAGS: "#R0RL9UC,#2LGGYCY8R,#Y9L29VLY,#2J9GGYVPP"
