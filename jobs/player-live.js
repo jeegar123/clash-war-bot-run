@@ -4,9 +4,9 @@
 import { unitCatalog } from './lib/army.js';
 import { clanEvents, clanStays } from './lib/clanHistory.js';
 import {
-  ACTIVE_WAR, battleLimit, battles, clanRank, groupInfo, pickCwlWar, warInfo,
+  ACTIVE_WAR, attackStats, battleLimit, battles, clanRank, groupInfo, pickCwlWar, warInfo,
 } from './lib/playerLive.js';
-import { normalizeTag, tagToKey } from './lib/util.js';
+import { mapLimit, normalizeTag, tagToKey } from './lib/util.js';
 
 // { war, note }: the current war, else the CWL war, else a note why there is none.
 async function currentWar(clash, tag) {
@@ -83,13 +83,15 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
     unitsLoad,
   ]);
 
+  const info = group && { ...groupInfo(group, tag), attack_limit: limit };
+  const path = `admin_data/player_live/${tagToKey(tag)}`;
   await db.update({
-    [`admin_data/player_live/${tagToKey(tag)}`]: {
+    [path]: {
       fetched_at: now(),
       failed,
       profile: player,
       battles: battles(log?.items, units.names),
-      league_group: group && { ...groupInfo(group, tag), attack_limit: limit },
+      league_group: info,
       clan_rank: clanRank(clan, tag),
       war: warInfo(war?.war, tag, clanTag),
       clan_history: events && clanStays(events, player.clan),
@@ -97,5 +99,19 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
     },
     ...(units.pictures.length && { 'admin_data/unit_pictures': units.pictures }),
   });
+  // The group comes with the attacks of one player only, so the others are asked for
+  // theirs. The page shows everything else meanwhile. Who does not answer stays empty.
+  if (info?.members.length) {
+    await progress({ message: 'Reading the attacks of the league group' });
+    const stats = {};
+    await mapLimit(info.members, 10, async (member, i) => {
+      if (!member.tag) return;
+      try {
+        const logs = member.tag === tag ? group : await api.leagueGroup({ ...player, tag: member.tag });
+        stats[`${path}/league_group/members/${i}/week`] = attackStats(logs?.attackLogs);
+      } catch { /* shown as unknown */ }
+    });
+    await db.update(stats);
+  }
   return { message: `Live data saved.${failed.length ? ` Could not read: ${failed.join(', ')}.` : ''}`, done: 1, total: 1 };
 }

@@ -118,6 +118,18 @@ describe('playerLive', () => {
     expect(result.message).toContain('clan history, battle log');
     expect(db.root.admin_data.player_live._P2L).toMatchObject({ war_note: expect.stringContaining('private'), clan_rank: { rank: 1 } });
   });
+  it('adds the attacks of everybody in the league group, also when some do not answer', async () => {
+    const db = memoryDb({});
+    const members = [{ playerTag: ME, leagueTrophies: 9 }, { playerTag: '#Q8', leagueTrophies: 7 }, { playerTag: '#Q9', leagueTrophies: 5 }];
+    const logs = { [ME]: [{ stars: 3, destructionPercentage: 100 }, { stars: 1, destructionPercentage: 61 }], '#Q8': [] };
+    const leagueGroup = async ({ tag }) => {
+      if (!logs[tag]) throw new HttpError('no', 500);
+      return { members, attackLogs: logs[tag] };
+    };
+    expect((await run(db, clash({ leagueGroup }))).message).toBe('Live data saved.');
+    const saved = db.root.admin_data.player_live._P2L.league_group.members;
+    expect(saved.map((m) => m.week)).toEqual([{ attacks: 2, three_stars: 1, avg_pct: 80.5 }, { attacks: 0, three_stars: 0, avg_pct: null }, undefined]);
+  });
   it('uses the CWL war when there is no normal one', async () => {
     const db = memoryDb({});
     const cwlWar = vi.fn(async () => war({ attacksPerMember: undefined }));

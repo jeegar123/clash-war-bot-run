@@ -42,6 +42,17 @@ const tiles = (rows) => (rows || []).map((r) => ({
   stars: int(r.stars), pct: int(r.destructionPercentage), trophies: int(r.trophies), opponent: r.opponentName || '?', time: apiTime(r.creationTime),
 })).sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
 
+/** How a player's ranked attacks of this week went: { attacks, three_stars, avg_pct }. */
+export function attackStats(rows) {
+  const list = rows || [];
+  const pct = list.reduce((sum, r) => sum + int(r.destructionPercentage), 0);
+  return {
+    attacks: list.length,
+    three_stars: list.filter((r) => int(r.stars) === 3).length,
+    avg_pct: list.length ? Math.round((pct / list.length) * 10) / 10 : null,
+  };
+}
+
 /** This week's ranked league group: place, totals, every battle and all players. */
 export function groupInfo(group, tag) {
   if (!group) return null;
