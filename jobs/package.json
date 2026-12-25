@@ -1,0 +1,8 @@
+{
+  "name": "site-jobs",
+  "private": true,
+  "type": "module",
+  "description": "Server jobs for the website admin. No packages needed to run; vitest is only for the tests.",
+  "scripts": { "test": "vitest run" },
+  "devDependencies": { "vitest": "^5.1.2" }
+}

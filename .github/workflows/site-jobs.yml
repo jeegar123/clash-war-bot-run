@@ -1,0 +1,72 @@
+# Server jobs for the site's admin panel. Started by the Cloudflare Worker (the
+# admin buttons) or by hand from the Actions tab. Never on a schedule.
+#
+# This repo and its logs are public: no tags, links or ids in code or output.
+name: Site jobs
+# The Worker reads the job name from this title to apply its cooldown.
+run-name: "Site job: ${{ inputs.job }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Job to run
+        required: true
+        type: choice
+        options: [refresh-clans, sync-sheets, add-player]
+      period:
+        description: "sync-sheets: one period such as 2026_12 or 2026_6_2 (empty = all)"
+        type: string
+      tag:
+        description: "add-player: player tag"
+        type: string
+      clan_id:
+        description: "add-player: clan id"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-jobs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    environment: war-bot
+    timeout-minutes: 40
+    # Inputs reach the job only as environment variables, never as shell text.
+    env:
+      JOB: ${{ inputs.job }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Run the job
+        # exec: a cancelled run then reaches node directly.
+        run: exec node jobs/run.js
+        env:
+          PERIOD: ${{ inputs.period }}
+          TAG: ${{ inputs.tag }}
+          CLAN_ID: ${{ inputs.clan_id }}
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GOOGLE_SHEETS_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SHEETS_SERVICE_ACCOUNT }}
+          INDEX_SPREADSHEET_ID: ${{ secrets.INDEX_SPREADSHEET_ID }}
+          INDEX_SPREADSHEET_GID: ${{ secrets.INDEX_SPREADSHEET_GID }}
+          COC_EMAIL: ${{ secrets.COC_EMAIL }}
+          COC_PASSWORD: ${{ secrets.COC_PASSWORD }}
+
+      - name: Tell the admin page about a failure
+        if: failure() || cancelled()
+        run: node jobs/report-failure.js
+        env:
+          FIREBASE_DATABASE_URL: ${{ secrets.FIREBASE_DATABASE_URL }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
