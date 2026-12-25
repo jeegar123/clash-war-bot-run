@@ -51,12 +51,36 @@ def tag_key(tag: str) -> str:
     return re.sub(r"[.#$\[\]/]", "_", tag or "")
 
 
-def site_tags() -> list[str]:
-    raw = os.environ.get("SITE_CLAN_TAGS", "").strip() or DEFAULT_TAGS
+CLANS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "clans.txt")
+TAG_RE = re.compile(r"^#?[0289PYLQGRJCUV]{3,12}$")  # letters Clash tags use
+
+
+def tags_from_file(path: str = CLANS_FILE) -> list[str]:
+    """Clan tags from clans.txt: the first word of each line is the tag.
+
+    Anything after the tag (like the clan's name) is ignored, and so are blank
+    lines and lines that start with "# " or "//".
+    """
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
     out: list[str] = []
-    for part in re.split(r"[,;\s]+", raw):
+    for line in lines:
+        first = (line.split() or [""])[0].upper()
+        if TAG_RE.match(first):
+            out.append(first)
+    return out
+
+
+def site_tags() -> list[str]:
+    """SITE_CLAN_TAGS if set, else clans.txt, else the built-in list."""
+    env = os.environ.get("SITE_CLAN_TAGS", "").strip()
+    parts = re.split(r"[,;\s]+", env) if env else (tags_from_file() or re.split(r"[,;\s]+", DEFAULT_TAGS))
+    out: list[str] = []
+    for part in parts:
         tag = norm(part)
-        if tag and tag not in out:
+        if tag and tag != "#" and tag not in out:
             out.append(tag)
     return out
 
