@@ -6,12 +6,14 @@ import { getClashToken } from './lib/clashToken.js';
 import { openDb } from './lib/db.js';
 import { runJob } from './lib/progress.js';
 import { sheetsClient } from './lib/sheets.js';
+import { playerLive } from './player-live.js';
 import { refreshClans } from './refresh-clans.js';
 import { syncSheets } from './sync-sheets.js';
 
 const JOBS = {
   'refresh-clans': async (context) => refreshClans({ ...context, clash: clashClient(await getClashToken()) }),
   'add-player': async (context) => addPlayer({ ...context, clash: clashClient(await getClashToken()) }),
+  'player-live': async (context) => playerLive({ ...context, clash: clashClient(await getClashToken()) }),
   'sync-sheets': async (context) => syncSheets({ ...context, sheets: await sheetsClient() }),
 };
 

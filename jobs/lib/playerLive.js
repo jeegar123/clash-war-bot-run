@@ -1,0 +1,102 @@
+// The numbers the Discord bot shows for one player, as plain data for the website.
+// Port of the pure parts of player_bot.py, clan_info.py and league_card.py.
+import { describeArmy } from './army.js';
+
+const int = (value) => Math.trunc(Number(value) || 0);
+const sameTag = (a, b) => String(a ?? '').trim().toUpperCase() === String(b ?? '').trim().toUpperCase();
+
+/** '20261225T093000.000Z' -> ms, or null. */
+export function apiTime(raw) {
+  const m = String(raw ?? '').match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)/);
+  return m ? Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]) : null;
+}
+
+// Legend League battles come back as "legend"; both count as ranked.
+const RANKED = new Set(['ranked', 'legend']);
+
+/** Home-village battles, newest first. For a defense the army is the attacker's. */
+export function battles(items, names) {
+  return (items || []).filter((b) => b && b.battleType !== 'builderBase').map((b) => ({
+    attack: Boolean(b.attack),
+    ranked: RANKED.has(String(b.battleType ?? '').toLowerCase()),
+    stars: int(b.stars),
+    pct: int(b.destructionPercentage),
+    opponent: b.opponentName || b.opponentPlayerTag || '?',
+    opponent_th: int(b.opponentTownHallLevel) || null,
+    time: apiTime(b.battleTimestamp),
+    army_code: b.armyShareCode || null,
+    army: describeArmy(b.armyShareCode, names),
+  })).sort((a, b) => (b.time ?? 0) - (a.time ?? 0));
+}
+
+/** Place in the clan by trophies; previous is the place at the last season reset. */
+export function clanRank(clan, tag) {
+  const members = clan?.memberList || [];
+  const me = members.find((m) => sameTag(m.tag, tag));
+  return me ? { rank: int(me.clanRank), previous: int(me.previousClanRank), size: int(clan.members) || members.length } : null;
+}
+
+/** This week's ranked league group: place, totals and who is ahead. */
+export function groupInfo(group, tag) {
+  if (!group) return null;
+  const ranked = [...(group.members || [])].sort((a, b) => int(b.leagueTrophies) - int(a.leagueTrophies));
+  const at = ranked.findIndex((m) => sameTag(m.playerTag, tag));
+  const total = (rows) => (rows || []).reduce((sum, r) => sum + int(r.trophies), 0);
+  const person = (m) => (m ? { name: m.playerName || '?', trophies: int(m.leagueTrophies) } : null);
+  return {
+    rank: at + 1 || null,
+    size: ranked.length,
+    total: at >= 0 && ranked[at].leagueTrophies != null ? int(ranked[at].leagueTrophies) : total(group.attackLogs) + total(group.defenseLogs),
+    attacks: (group.attackLogs || []).length,
+    attack_trophies: total(group.attackLogs),
+    defenses: (group.defenseLogs || []).length,
+    defense_trophies: total(group.defenseLogs),
+    above: at > 0 ? person(ranked[at - 1]) : null,
+    leader: person(ranked[0]),
+  };
+}
+
+export const ACTIVE_WAR = new Set(['preparation', 'inWar', 'warEnded']);
+
+/** What the player did in the clan's current war, or null when there is none. */
+export function warInfo(war, tag, clanTag) {
+  if (!war || !ACTIVE_WAR.has(war.state)) return null;
+  const { clan = {}, opponent = {} } = war;
+  const has = (side) => (side.members || []).find((m) => sameTag(m.tag, tag));
+  const theirs = has(clan) || (!has(opponent) && !sameTag(opponent.tag, clanTag)) ? opponent : clan;
+  const me = has(clan) || has(opponent) || null;
+  const info = {
+    state: war.state,
+    cwl: Boolean(war.cwl),
+    allowed: int(war.attacksPerMember) || (war.cwl ? 1 : 2),
+    opponent: theirs.name || '?',
+    start: apiTime(war.startTime),
+    end: apiTime(war.endTime),
+    in_lineup: Boolean(me),
+  };
+  if (!me) return info;
+  return {
+    ...info,
+    position: int(me.mapPosition) || null,
+    attacks: [...(me.attacks || [])].sort((a, b) => int(a.order) - int(b.order)).map((a) => {
+      const target = (theirs.members || []).find((m) => sameTag(m.tag, a.defenderTag)) || {};
+      return {
+        stars: int(a.stars),
+        pct: int(a.destructionPercentage),
+        target: target.name || null,
+        target_pos: int(target.mapPosition) || null,
+        target_th: int(target.townhallLevel) || null,
+      };
+    }),
+  };
+}
+
+/**
+ * The clan's CWL war from the rounds, newest first. The newest round is usually
+ * tomorrow's war in preparation, so one in battle a round earlier wins over it.
+ */
+export function pickCwlWar(rounds, clanTag) {
+  const ours = rounds.flat().filter((w) => w && (sameTag(w.clan?.tag, clanTag) || sameTag(w.opponent?.tag, clanTag)));
+  const war = ours.find((w) => w.state === 'inWar' || w.state === 'warEnded') || ours[0];
+  return war ? { ...war, cwl: true } : null;
+}

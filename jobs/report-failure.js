@@ -3,7 +3,7 @@
 import { openDb } from './lib/db.js';
 
 const { JOB: name } = process.env;
-if (!['refresh-clans', 'sync-sheets', 'add-player'].includes(name)) process.exit(0);
+if (!['refresh-clans', 'sync-sheets', 'add-player', 'player-live'].includes(name)) process.exit(0);
 try {
   const db = await openDb();
   const path = `admin_data/jobs/${name}`;

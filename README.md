@@ -26,13 +26,13 @@ can be public.
 ## Site Jobs
 
 `.github/workflows/site-jobs.yml` runs the website admin's jobs: `refresh-clans`,
-`sync-sheets` and `add-player`. The admin buttons start it, or use
+`sync-sheets`, `add-player` and `player-live`. The admin buttons start it, or use
 **Actions > Site jobs > Run workflow**. It never runs on a schedule.
 
 | Secret | Needed for | What it is |
 | --- | --- | --- |
 | `FIREBASE_DATABASE_URL` | all | the website's database |
-| `COC_EMAIL`, `COC_PASSWORD` | refresh, add player | same as the bot |
+| `COC_EMAIL`, `COC_PASSWORD` | refresh, add player, player live | same as the bot |
 | `GOOGLE_SHEETS_SERVICE_ACCOUNT` | sheets | service account JSON key that can read the sheets |
 | `INDEX_SPREADSHEET_ID`, `INDEX_SPREADSHEET_GID` | sheets | the sheet that lists the monthly sheets |
 | `FIREBASE_SERVICE_ACCOUNT` | optional | signs in to the database, for when its rules are locked |

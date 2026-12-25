@@ -13,12 +13,12 @@ on:
         description: Job to run
         required: true
         type: choice
-        options: [refresh-clans, sync-sheets, add-player]
+        options: [refresh-clans, sync-sheets, add-player, player-live]
       period:
         description: "sync-sheets: one period such as 2026_12 or 2026_6_2, or new (empty = all)"
         type: string
       tag:
-        description: "add-player: player tag"
+        description: "add-player, player-live: player tag"
         type: string
       clan_id:
         description: "add-player: clan id"
