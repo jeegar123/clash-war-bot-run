@@ -1,6 +1,7 @@
 // Entry point for .github/workflows/site-runner.yml: stays online and starts the
 // admin's jobs the moment a button is pressed. It also updates the live data of all
-// clan players every hour. Ends at RUN_UNTIL (unix seconds).
+// clan players every hour, and the war of the Side War page every 5 minutes while that
+// page is on. Ends at RUN_UNTIL (unix seconds).
 import { createJobs } from './jobs.js';
 import { clashClient } from './lib/clash.js';
 import { getClashToken } from './lib/clashToken.js';
@@ -9,6 +10,7 @@ import { runJob } from './lib/progress.js';
 import { QUEUE, createRunner } from './lib/runner.js';
 import { logLine, sleep } from './lib/util.js';
 import { nextUpdate, playersLive } from './players-live.js';
+import { sideWarWatch } from './side-war.js';
 
 // While the database is open to everybody, anybody could start jobs here.
 if (!process.env.FIREBASE_SERVICE_ACCOUNT?.trim()) {
@@ -47,6 +49,20 @@ const hourly = (async () => {
   }
 })().catch((err) => logLine(err.message));
 
+// Looks at the settings every 30 seconds, so a change shows up soon.
+const sideWar = (async () => {
+  let used = null;
+  const look = sideWarWatch({ db, getClash: async () => clashClient(await (used = getToken())) });
+  while (!end.signal.aborted) {
+    await look().catch((err) => {
+      logLine(`Side war: ${err.message}`);
+      // The key was refused. Another loop may already have replaced it.
+      if ((err.status === 401 || err.status === 403) && token === used) token = null;
+    });
+    for (let i = 0; i < 15 && !end.signal.aborted; i++) await sleep(2000);
+  }
+})().catch((err) => logLine(err.message));
+
 let turn = Promise.resolve();
 const drain = () => { turn = turn.then(() => runner.drain()).catch((err) => logLine(err.message)); };
 logLine('Online.');
@@ -55,6 +71,6 @@ while (!end.signal.aborted) {
   if (!end.signal.aborted) await sleep(2000);
 }
 await turn;
-await Promise.all([runner.close(), hourly]);
+await Promise.all([runner.close(), hourly, sideWar]);
 logLine('Done.');
 process.exit(0);

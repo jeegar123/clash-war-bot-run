@@ -26,9 +26,11 @@ can be public.
 ## Site Runner
 
 Stays online like the bot. It starts the website admin's jobs as soon as a button is
-pressed and copies live clan data to the site every 15 minutes. It needs the
-`FIREBASE_SERVICE_ACCOUNT` secret. To start it by hand: **Actions > Site runner > Run
-workflow**. While it is offline the buttons use Site Jobs.
+pressed, copies live clan data to the site every 15 minutes, updates the live data of
+all clan players every hour and, while the Side War page is on, copies that clan's war
+every 5 minutes. It needs the `FIREBASE_SERVICE_ACCOUNT` secret. To start it
+by hand: **Actions > Site runner > Run workflow**. While it is offline the buttons use
+Site Jobs.
 
 ## Site Jobs
 

@@ -82,6 +82,29 @@ export function battleLimit(history, tierId) {
   return weeks.length ? int(weeks.sort((a, b) => int(b.leagueSeasonId) - int(a.leagueSeasonId))[0].maxBattles) : null;
 }
 
+/**
+ * Every finished ranked week, newest first, and the leagues they were played in:
+ * { weeks: [{ start, tier, place, ... }], tiers: { id: { name, icon } } }
+ */
+export function rankHistory(history, leagues) {
+  const weeks = (history || []).filter((w) => int(w?.leagueSeasonId) > 0).map((w) => ({
+    start: int(w.leagueSeasonId) * 1000, // the id is the second the week began
+    tier: int(w.leagueTierId) || null,
+    place: int(w.placement) || null,
+    trophies: int(w.leagueTrophies),
+    attack_wins: int(w.attackWins),
+    attack_losses: int(w.attackLosses),
+    attack_stars: int(w.attackStars),
+    defense_wins: int(w.defenseWins),
+    defense_losses: int(w.defenseLosses),
+    attack_limit: int(w.maxBattles) || null,
+  })).sort((a, b) => b.start - a.start);
+  const played = new Set(weeks.map((w) => w.tier));
+  const tiers = (leagues || []).filter((l) => played.has(l.id))
+    .map((l) => [l.id, { name: l.name ?? null, icon: l.iconUrls?.small ?? null }]);
+  return { weeks, tiers: Object.fromEntries(tiers) };
+}
+
 export const ACTIVE_WAR = new Set(['preparation', 'inWar', 'warEnded']);
 
 /** What the player did in the clan's current war, or null when there is none. */

@@ -23,7 +23,7 @@ export function sharing(clash) {
     if (!asked.has(key)) asked.set(key, clash[name](...args));
     return asked.get(key);
   };
-  return { ...clash, ...Object.fromEntries(['clan', 'war', 'cwlGroup', 'cwlWar', 'leagueHistory'].map((name) => [name, once(name)])) };
+  return { ...clash, ...Object.fromEntries(['clan', 'war', 'cwlGroup', 'cwlWar', 'leagueHistory', 'leagueTiers'].map((name) => [name, once(name)])) };
 }
 
 export async function playersLive({ db, clash, progress, stopped = () => false, lookup = playerLive, catalog = unitCatalog }) {

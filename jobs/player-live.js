@@ -4,7 +4,7 @@
 import { unitCatalog } from './lib/army.js';
 import { clanEvents, clanStays } from './lib/clanHistory.js';
 import {
-  ACTIVE_WAR, attackStats, battleLimit, battles, clanRank, groupInfo, pickCwlWar, warInfo,
+  ACTIVE_WAR, attackStats, battleLimit, battles, clanRank, groupInfo, pickCwlWar, rankHistory, warInfo,
 } from './lib/playerLive.js';
 import { mapLimit, normalizeTag, tagToKey, toList } from './lib/util.js';
 
@@ -35,14 +35,17 @@ async function currentWar(clash, tag) {
 // What stays as it was when the API does not answer for it during an hourly update.
 const PARTS = {
   'battle log': ['battles'], 'league group': ['league_group'], 'clan rank': ['clan_rank'], war: ['war', 'war_note'], 'clan history': ['clan_history'],
+  'rank history': ['rank_history'], 'league names': ['rank_history'],
 };
 
 // The API gives the weekly number of attacks only for finished weeks. A player new to
 // the league has none there, so a few others from the same league group are asked.
-async function weeklyAttacks(clash, player, groupLoad) {
+async function weeklyAttacks(clash, player, groupLoad, historyLoad) {
   const tier = player.leagueTier?.id;
   const limitOf = async (tag) => battleLimit((await clash.leagueHistory(tag))?.items, tier);
-  const own = await limitOf(player.tag);
+  const mine = await historyLoad;
+  if (!mine) return null; // the API did not answer: do not ask it for ten more players
+  const own = battleLimit(mine.items, tier);
   if (own) return own;
   const others = ((await groupLoad)?.members || []).map((m) => m.playerTag).filter((t) => t && t !== player.tag).slice(0, 10);
   const found = await Promise.allSettled(others.map(limitOf));
@@ -80,10 +83,13 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
   const clanTag = player.clan?.tag;
   const inGroup = player.currentLeagueGroupTag && player.currentLeagueSeasonId;
   const groupLoad = inGroup ? extra('league group', () => api.leagueGroup(player)) : null;
-  const [log, group, limit, clan, war, events, units] = await Promise.all([
+  const historyLoad = extra('rank history', () => api.leagueHistory(tag));
+  const [log, group, limit, weeks, leagues, clan, war, events, units] = await Promise.all([
     extra('battle log', () => api.battleLog(tag)),
     groupLoad,
-    inGroup ? extra('attacks per week', () => weeklyAttacks(api, player, groupLoad)) : null,
+    inGroup ? extra('attacks per week', () => weeklyAttacks(api, player, groupLoad, historyLoad)) : null,
+    historyLoad,
+    extra('league names', () => api.leagueTiers()),
     clanTag ? extra('clan rank', () => api.clan(clanTag)) : null,
     clanTag ? extra('war', () => currentWar(api, clanTag)) : null,
     eventsLoad,
@@ -112,6 +118,7 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
     clan_rank: clanRank(clan, tag),
     war: warInfo(war?.war, tag, clanTag),
     clan_history: events && clanStays(events, player.clan),
+    rank_history: weeks && rankHistory(weeks.items, leagues?.items),
     war_note: war?.note ?? null,
   };
   const kept = others ? [] : failed.flatMap((label) => PARTS[label] ?? []);
@@ -124,12 +131,12 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
   // theirs. The page shows everything else meanwhile. Who does not answer stays empty.
   if (others && info?.members.length) {
     await progress({ message: 'Reading the attacks of the league group' });
-    const weeks = new Map();
+    const attacks = new Map();
     await mapLimit(info.members, 10, async (member) => {
       if (!member.tag) return;
       try {
         const logs = member.tag === tag ? group : await api.leagueGroup({ ...player, tag: member.tag });
-        weeks.set(member.tag, attackStats(logs?.attackLogs));
+        attacks.set(member.tag, attackStats(logs?.attackLogs));
       } catch { /* shown as unknown */ }
     });
     // The hourly update may have saved a new order, or a new group, in the meantime.
@@ -137,7 +144,7 @@ export async function playerLive({ db, clash, inputs, progress, catalog = unitCa
     if (saved?.id === info.id) {
       const stats = { [`${path}/league_group/weeks_at`]: now() };
       Object.entries(saved.members || {}).forEach(([i, member]) => {
-        if (weeks.has(member?.tag)) stats[`${path}/league_group/members/${i}/week`] = weeks.get(member.tag);
+        if (attacks.has(member?.tag)) stats[`${path}/league_group/members/${i}/week`] = attacks.get(member.tag);
       });
       await db.update(stats);
     }

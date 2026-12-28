@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { describeArmy, readCatalog } from '../lib/army.js';
 import { HttpError } from '../lib/util.js';
-import { apiTime, battleLimit, battles, clanRank, groupInfo, pickCwlWar, warInfo } from '../lib/playerLive.js';
+import { apiTime, battleLimit, battles, clanRank, groupInfo, pickCwlWar, rankHistory, warInfo } from '../lib/playerLive.js';
 import { playerLive } from '../player-live.js';
 import { memoryDb } from './memoryDb.js';
 
@@ -65,6 +65,18 @@ describe('player numbers', () => {
     expect(warInfo(war(), '#Q', '#CC8')).toMatchObject({ opponent: 'Us', in_lineup: false });
     expect(warInfo({ state: 'notInWar' }, ME, '#CC2')).toBeNull();
   });
+  it('lists the finished ranked weeks newest first, with the leagues played in', () => {
+    const leagues = [{ id: 33, name: 'Electro League 33', iconUrls: { small: 'https://a/33' } }, { id: 34, name: 'Legend League III' }, { id: 1, name: 'Skeleton League 1' }];
+    const history = rankHistory([
+      { leagueSeasonId: 1796619600, leagueTierId: 33, placement: 4, leagueTrophies: 500, attackWins: 20, attackLosses: 1, attackStars: 55, defenseWins: 2, defenseLosses: 16, maxBattles: 24 },
+      { leagueSeasonId: 1797224400, leagueTierId: 34, placement: 71, leagueTrophies: 310 },
+      { leagueSeasonId: 0, leagueTierId: 1 },
+    ], leagues);
+    expect(history.weeks.map((w) => [w.start, w.tier, w.place])).toEqual([[Date.UTC(2026, 11, 14, 5), 34, 71], [Date.UTC(2026, 11, 7, 5), 33, 4]]);
+    expect(history.weeks[1]).toMatchObject({ trophies: 500, attack_wins: 20, attack_losses: 1, attack_stars: 55, defense_wins: 2, defense_losses: 16, attack_limit: 24 });
+    expect(history.tiers).toEqual({ 33: { name: 'Electro League 33', icon: 'https://a/33' }, 34: { name: 'Legend League III', icon: null } });
+    expect(rankHistory(null, null)).toEqual({ weeks: [], tiers: {} });
+  });
   it('prefers a CWL war in battle over tomorrow’s', () => {
     const mine = (state) => ({ state, clan: { tag: '#CC2' }, opponent: { tag: '#X' } });
     expect(pickCwlWar([[mine('preparation')], [mine('inWar')]], '#CC2')).toMatchObject({ state: 'inWar', cwl: true });
@@ -78,6 +90,7 @@ describe('playerLive', () => {
   const clash = (extra) => ({
     player: async (tag) => ({ tag, name: 'Al', clan: { tag: '#CC2' }, currentLeagueGroupTag: '#G', currentLeagueSeasonId: 5, leagueTier: { id: 34 } }),
     leagueHistory: async () => ({ items: [{ leagueTierId: 34, maxBattles: 24 }] }),
+    leagueTiers: async () => ({ items: [{ id: 34, name: 'Legend League III', iconUrls: { small: 'https://a/34' } }, { id: 33, name: 'Electro League 33' }] }),
     battleLog: async () => ({ items: [{ attack: true, battleType: 'ranked', armyShareCode: 'u6x59' }] }),
     leagueGroup: async () => ({ members: [{ playerTag: ME, leagueTrophies: 9 }] }),
     clan: async () => ({ members: 1, memberList: [{ tag: ME, clanRank: 1 }] }),
@@ -162,6 +175,18 @@ describe('playerLive', () => {
     await run(db, clash());
     await playerLive({ db, clash: clash(), inputs: { tag: ME }, others: false, history: async () => [], progress: async () => {}, catalog: async () => ({ names: new Map(), pictures: [] }), now: () => 99 });
     expect(db.root.admin_data.player_live._P2L).toMatchObject({ fetched_at: 99, battles: [{ army: [{ items: [{ name: 'Yeti' }] }] }] });
+  });
+  it('saves the rank history, also without a league group, and keeps it when a later read fails', async () => {
+    const db = memoryDb({});
+    const leagueHistory = async () => ({ items: [{ leagueSeasonId: 1797224400, leagueTierId: 34, placement: 7 }] });
+    const player = async (tag) => ({ tag, name: 'Al' });
+    const saved = () => db.root.admin_data.player_live._P2L;
+    await run(db, clash({ leagueHistory, player }));
+    expect(saved().rank_history).toMatchObject({ weeks: [{ place: 7, tier: 34 }], tiers: { 34: { name: 'Legend League III' } } });
+    for (const broken of [{ leagueHistory: fail(503) }, { leagueHistory, leagueTiers: fail(503) }]) {
+      await playerLive({ db, clash: clash({ player, ...broken }), inputs: { tag: ME }, others: false, history: async () => [], progress: async () => {}, catalog: async () => ({ names, pictures: [] }), now: () => 99 });
+      expect(saved()).toMatchObject({ fetched_at: 99, rank_history: { weeks: [{ place: 7 }], tiers: { 34: { name: 'Legend League III' } } } });
+    }
   });
   it('uses the CWL war when there is no normal one', async () => {
     const db = memoryDb({});
