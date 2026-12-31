@@ -1,4 +1,4 @@
-// Which clan members were active on a day, for the admin's Clan Activity page.
+// Which clan members were active on a day, for the Activity tab of the admin's Clan Details.
 //
 // The Clash API has no "last online", so two hourly looks at a player are compared, as
 // ClashPerk does: a number that only grows while playing went up -> the player was active.
@@ -8,8 +8,9 @@
 //   players/<player>                  name, clan, first and last activity, last numbers
 //   pruned_on                         the day old data was last removed
 // Days are India days. Only the last KEEP_DAYS stay.
+import { createHash } from 'node:crypto';
 import { apiTime } from './playerLive.js';
-import { tagToKey } from './util.js';
+import { logLine, tagToKey } from './util.js';
 
 export const ROOT = 'admin_data/clan_activity';
 export const KEEP_DAYS = 90; // today included
@@ -22,13 +23,27 @@ const DATE = /^\d{4}-\d\d-\d\d$/;
 export const dayOf = (ms) => new Date(ms + INDIA).toISOString().slice(0, 10);
 
 // All-time totals that only the player's own play raises. Unlike the season's numbers they never go back to 0.
-const TOTALS = new Set([
+// The API does not say which ones need play, so the names are listed. A name may be added or removed at any time.
+const COUNTED = new Set([
   'Friend in Need', 'Sharing is caring', 'Siege Sharer', // donated
-  'Gold Grab', 'Elixir Escapade', 'Heroic Heist', 'Conqueror', 'Wall Buster', 'Union Buster', 'Bunker Buster',
+  'Gold Grab', 'Elixir Escapade', 'Heroic Heist', 'Conqueror', 'Wall Buster', 'Union Buster',
   'X-Bow Exterminator', 'Firefighter', 'Anti-Artillery', 'Get those Goblins!',
+  'Un-Build It', // Builder Halls destroyed
   'War League Legend', 'Games Champion', 'Well Seasoned', 'Nice and Tidy', 'Superb Work',
   'Aggressive Capitalism', 'Most Valuable Clanmate', // capital: looted, given
 ]);
+// Known, but not counted: they can go up without playing, or add nothing to the ones above.
+const NOT_COUNTED = new Set([
+  'Keep Your Account Safe!', 'Bigger & Better', 'Discover New Troops', 'Bigger Coffers', 'Empire Builder', 'Clan War Wealth', 'War Hero',
+  'Unbreakable', 'Sweet Victory!', 'League All-Star', 'League Follower', 'League Enthusiast', 'League Superfan', 'League Fanatic',
+  'League Master', 'Humiliator', 'Not So Easy This Time', 'Bust This!', 'Mortar Mauler', 'Shattered and Scattered', 'Counterspell',
+  'Monolith Masher', 'Multi-Archer Tower Terminator', 'Ricochet Cannon Crusher', 'Firespitter Finisher', 'Multi-Gear Tower Trampler',
+  "Crafter's Nightmare", 'Supercharger', 'Crafting Connoisseur', 'Get those other Goblins!', 'Get even more Goblins!', 'Dragon Slayer',
+  'Ungrateful Child', 'Master Engineering', 'Hidden Treasures', 'High Gear', 'Next Generation Model', 'Champion Builder',
+]);
+/** Saved with a player's total: totals of two different lists must not be compared. */
+export const listId = (names) => createHash('sha256').update([...names].sort().join('|')).digest('hex').slice(0, 8);
+const LIST = listId(COUNTED);
 
 const num = (value) => Number(value) || 0;
 const sum = (list, value) => (list || []).reduce((total, item) => total + num(value(item)), 0);
@@ -41,10 +56,19 @@ export function countersOf(profile) {
     war_stars: num(profile.warStars),
     builder: num(profile.builderBaseTrophies),
     capital: num(profile.clanCapitalContributions),
-    totals: sum((profile.achievements || []).filter((a) => TOTALS.has(a.name)), (a) => a.value),
-    equipment: sum(profile.heroEquipment, (e) => e.level),
+    totals: sum((profile.achievements || []).filter((a) => COUNTED.has(a.name)), (a) => a.value),
+    // Levels above 1: new equipment comes at level 1, also from an upgrade that ends while the player is away.
+    equipment: sum(profile.heroEquipment, (e) => Math.max(0, num(e.level) - 1)),
   };
 }
+
+/** Achievements in neither list: new in the game, or renamed. */
+export function unknownAchievements(profiles) {
+  const names = profiles.flatMap((p) => (p.achievements || []).map((a) => String(a.name).replaceAll('’', "'")));
+  return [...new Set(names)].filter((name) => !COUNTED.has(name) && !NOT_COUNTED.has(name)).sort();
+}
+
+const told = new Set(); // once per runner is enough
 
 /** Attacks per player in the wars that were read: Map(tag -> { [war]: attacks }). */
 export function warAttacks(wars) {
@@ -67,7 +91,9 @@ export function activeDays(last, seen, now) {
   // Attacks come with their time. Those from before the player joined this clan are not ours.
   if (last.clan === seen.clan) seen.attacks.filter((at) => at > last.at && at <= now && at > now - 2 * DAY).forEach(add);
 
-  const grew = Object.entries(seen.numbers).some(([name, value]) => last.numbers?.[name] !== undefined && value > last.numbers[name])
+  // The list of achievements changed since the last look: that total cannot be compared this time.
+  const comparable = ([name]) => last.numbers?.[name] !== undefined && (name !== 'totals' || last.list === seen.list);
+  const grew = Object.entries(seen.numbers).filter(comparable).some(([name, value]) => value > last.numbers[name])
     || Object.entries(seen.wars).some(([war, attacks]) => attacks > (last.wars?.[war] ?? 0))
     || Boolean(last.name && last.name !== seen.name)
     || Boolean(last.pref && seen.pref && last.pref !== seen.pref);
@@ -86,7 +112,7 @@ const newestWars = (wars) => Object.fromEntries(Object.entries(wars).sort(([a], 
  * Saves one hourly look. looks: [{ tag, clan, profile, battles }] for every member that could be
  * read; clan is the tag of the managed clan. complete: false when the look was cut off.
  */
-export async function saveActivity({ db, looks, wars = [], complete = true, now = Date.now() }) {
+export async function saveActivity({ db, looks, wars = [], complete = true, now = Date.now(), list = LIST }) {
   const today = dayOf(now);
   const [players, prunedOn] = await Promise.all([db.get(`${ROOT}/players`), db.get(`${ROOT}/pruned_on`)]);
   const attacksInWars = warAttacks(wars);
@@ -106,6 +132,7 @@ export async function saveActivity({ db, looks, wars = [], complete = true, now 
       name: String(profile.name),
       pref: profile.warPreference ?? null,
       numbers: countersOf(profile),
+      list,
       wars: attacksInWars.get(tag) ?? {},
       attacks: (battles || []).filter((b) => b?.attack).map((b) => apiTime(b.battleTimestamp)).filter(Boolean),
     };
@@ -117,6 +144,7 @@ export async function saveActivity({ db, looks, wars = [], complete = true, now 
       clan: seen.clan,
       pref: seen.pref,
       numbers: seen.numbers,
+      list: seen.list,
       // A war that did not answer this time must not look like a new one next time.
       wars: newestWars({ ...last?.wars, ...seen.wars }),
       at: now,
@@ -146,6 +174,12 @@ export async function saveActivity({ db, looks, wars = [], complete = true, now 
   // Once a day. It looks at every stored day, so days without a runner are caught up.
   if (prunedOn !== today) Object.assign(updates, await oldData({ db, players, updates, now }), { [`${ROOT}/pruned_on`]: today });
   await db.update(updates);
+
+  unknownAchievements(looks.map((l) => l.profile)).filter((name) => !told.has(name)).forEach((name) => {
+    told.add(name);
+    // Without quotes: logLine hides quoted names.
+    logLine(`New achievement in the game, not counted as activity: ${name.slice(0, 80)} (lists: jobs/lib/clanActivity.js)`);
+  });
 }
 
 /** Deletes for days before the last KEEP_DAYS, and for players not looked at in that time. */

@@ -1,6 +1,6 @@
 // The live lookup of player-live.js for everybody who is in a managed clan now, so
 // Player Details has recent data without a click. Run every hour by listen.js.
-// The same answers show who was active, for the Clan Activity page.
+// The same answers show who was active, for the Activity tab of Clan Details.
 import { unitCatalog } from './lib/army.js';
 import { saveActivity } from './lib/clanActivity.js';
 import { managedClans } from './lib/mapping.js';

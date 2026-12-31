@@ -28,10 +28,12 @@ can be public.
 Stays online like the bot. It starts the website admin's jobs as soon as a button is
 pressed, copies live clan data to the site every 15 minutes, updates the live data of
 all clan players every hour and, while the Side War page is on, copies that clan's war
-every 5 minutes. The hourly update also saves which members were active that day, for the
-admin's Clan Activity page; days older than 90 are removed. It needs the `FIREBASE_SERVICE_ACCOUNT` secret. To start it
-by hand: **Actions > Site runner > Run workflow**. While it is offline the buttons use
-Site Jobs.
+every 5 minutes. The hourly update also saves which members were active that day, for
+the Activity tab of Clan Details; days older than 90 are removed. When the game gets a
+new achievement, the log names it once per run: `jobs/lib/clanActivity.js` has the list
+of those that count as activity, and a name can be added there at any time. It needs the
+`FIREBASE_SERVICE_ACCOUNT` secret. To start it by hand: **Actions > Site runner > Run
+workflow**. While it is offline the buttons use Site Jobs.
 
 ## Site Jobs
 

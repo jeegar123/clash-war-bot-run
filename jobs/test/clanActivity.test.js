@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { KEEP_DAYS, ROOT, activeDays, countersOf, dayOf, saveActivity, warAttacks } from '../lib/clanActivity.js';
+import { KEEP_DAYS, ROOT, activeDays, countersOf, dayOf, listId, saveActivity, unknownAchievements, warAttacks } from '../lib/clanActivity.js';
 import { playersLive } from '../players-live.js';
 import { memoryDb } from './memoryDb.js';
 
@@ -28,12 +28,15 @@ describe('who counts as active', () => {
   it.each([
     ['donated', { donations: 11 }], ['attacked', { attackWins: 6 }], ['war stars', { warStars: 101 }], ['builder base', { builderBaseTrophies: 2010 }],
     ['capital gold', { clanCapitalContributions: 60 }], ['loot', { achievements: [{ name: 'Gold Grab', value: 1001 }] }],
+    ['Builder Halls destroyed', { achievements: [{ name: 'Gold Grab', value: 1000 }, { name: 'Un-Build It', value: 1 }] }],
     ['equipment', { heroEquipment: [{ name: 'Vampstache', level: 10 }] }], ['new name', { name: 'Odin' }], ['war preference', { warPreference: 'out' }],
   ])('%s: active', async (_, change) => {
     expect((await twoLooks(look(), look(change))).active).toEqual({ '2026-12-30': 1 });
   });
   it.each([
     ['nothing changed', {}], ['was attacked', { trophies: 4900, defenseWins: 2, achievements: [{ name: 'Gold Grab', value: 1000 }, { name: 'Unbreakable', value: 6 }] }],
+    ['new equipment unlocked', { heroEquipment: [{ name: 'Vampstache', level: 9 }, { name: 'Giant Gauntlet', level: 1 }] }],
+    ['a new achievement in the game', { achievements: [{ name: 'Gold Grab', value: 1000 }, { name: 'Made Up', value: 9 }] }],
     ['received troops', { donationsReceived: 50 }], ['an upgrade finished', { troops: [{ name: 'Barbarian', level: 10 }] }],
     ['a new season', { donations: 0, attackWins: 0 }], ['lost builder trophies', { builderBaseTrophies: 1990 }],
   ])('%s: not active', async (_, change) => {
@@ -60,6 +63,41 @@ describe('who counts as active', () => {
     await saveActivity({ db, looks: [look()], wars: [], now: NOON + HOUR });
     await saveActivity({ db, looks: [look()], wars: [war([{}])], now: NOON + 2 * HOUR });
     expect(saved(db).days['2026-12-30']._CC).toEqual({ active: 0, members: 1, checks: 3 });
+  });
+});
+
+describe('the list of achievements', () => {
+  it('can change without everybody looking active for an hour', async () => {
+    const db = memoryDb();
+    const more = (more) => look({ achievements: [{ name: 'Gold Grab', value: 5000 }], ...more });
+    const active = () => saved(db).days['2026-12-30']._CC.active;
+    await saveActivity({ db, looks: [look()], now: NOON, list: 'old' });
+    await saveActivity({ db, looks: [more()], now: NOON + HOUR, list: 'new' });
+    expect(active()).toBe(0);
+    expect(saved(db).players._P2.list).toBe('new');
+    await saveActivity({ db, looks: [look({ achievements: [{ name: 'Gold Grab', value: 5001 }] })], now: NOON + 2 * HOUR, list: 'new' });
+    expect(active()).toBe(1);
+  });
+  it('still compares everything else in that hour', async () => {
+    const db = memoryDb();
+    await saveActivity({ db, looks: [look()], now: NOON, list: 'old' });
+    await saveActivity({ db, looks: [look({ donations: 11 })], now: NOON + HOUR, list: 'new' });
+    expect(saved(db).days['2026-12-30']._CC.active).toBe(1);
+  });
+  it('has an id that changes with the names, not with their order', () => {
+    expect(listId(['A', 'B'])).toBe(listId(['B', 'A']));
+    expect(listId(['A', 'B'])).not.toBe(listId(['A', 'B', 'C']));
+  });
+  it('tells once about an achievement it does not know, without player data', async () => {
+    expect(unknownAchievements([{ achievements: [{ name: 'Gold Grab' }, { name: 'Unbreakable' }, { name: 'Crafter’s Nightmare' }] }, {}])).toEqual([]);
+    const db = memoryDb();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const looks = [look({ achievements: [{ name: 'Brand\nNew', value: 1 }] }), { ...look({ achievements: [{ name: 'Brand\nNew', value: 2 }] }), tag: '#Q8' }];
+    await saveActivity({ db, looks, now: NOON });
+    await saveActivity({ db, looks, now: NOON + HOUR });
+    const lines = log.mock.calls.map(([line]) => line);
+    log.mockRestore();
+    expect(lines).toEqual(['- New achievement in the game, not counted as activity: Brand New (lists: jobs/lib/clanActivity.js)']);
   });
 });
 
