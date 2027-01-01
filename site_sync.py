@@ -11,6 +11,9 @@ Clash API key onto the runner IP. Writes one bot-owned node:
 
 Keys are tags with '#' replaced by '_' (same as the site's tagToKey).
 
+Which clans: the site's own clan list (admin/clans), the ones that are switched on.
+The SITE_CLAN_TAGS secret is only the backup for when that list cannot be read.
+
 The site's Laravel "Sync to Firebase" button rewrites admin/clans, so this data
 lives in its own node and is never touched by that sync.
 """
@@ -62,6 +65,50 @@ def site_tags() -> list[str]:
         if tag and tag != "#" and tag not in out:
             out.append(tag)
     return out
+
+
+# A list this long is a mistake, and every clan is one more call to the game.
+MAX_CLANS = 30
+
+
+def tags_from_list(node: Any) -> list[str]:
+    """Tags of the clans that are switched on in admin/clans, in the site's order.
+
+    Firebase returns the rows as a list with holes or as an object. The tags end up
+    in URLs, database paths and log masks, so anything that is not a tag is left out.
+    """
+    rows = node.values() if isinstance(node, dict) else node if isinstance(node, list) else []
+    rows = [row for row in rows if isinstance(row, dict) and row.get("is_active")]
+    rows.sort(key=lambda row: (row.get("sort_order") or 0, row.get("id") or 0))
+    out: list[str] = []
+    for row in rows:
+        # The game never uses the letter O: the site reads it as zero too.
+        tag = norm(str(row.get("tag") or "")).replace("O", "0")
+        if re.fullmatch(r"#[A-Z0-9]{3,15}", tag) and tag not in out:
+            out.append(tag)
+    if len(out) > MAX_CLANS:
+        log.warning("%s clans in the site's list, only the first %s are updated", len(out), MAX_CLANS)
+    return out[:MAX_CLANS]
+
+
+def fetch_json(base_url: str, path: str) -> Any:
+    """A public part of the database, or None when it cannot be read."""
+    if not base_url:
+        return None
+    try:
+        resp = requests.get(f"{base_url.rstrip('/')}/{path}.json", timeout=TIMEOUT)
+        return resp.json() if resp.ok else None
+    except (requests.RequestException, ValueError) as exc:
+        log.warning("Could not read %s: %s", path, type(exc).__name__)
+        return None
+
+
+def switched_off(stored: Any, tags: list[str]) -> dict[str, None]:
+    """Removes what is stored of clans that left the list, so no page takes old numbers
+    or an old member list for the current ones. A clan that only failed now stays."""
+    wanted = {tag_key(tag) for tag in tags}
+    gone = [key for key in (stored if isinstance(stored, dict) else {}) if key not in wanted]
+    return {f"{part}/{key}": None for key in gone for part in ("clans", "members")}
 
 
 def mask_tags(tags: list[str]) -> None:
@@ -198,14 +245,7 @@ def donation_stats(members: dict[str, Any], prev: Any, today: str) -> tuple[int,
 
 def fetch_daily(base_url: str) -> dict[str, Any]:
     """Stored start-of-day baselines; empty if unreadable (today then starts at 0)."""
-    if not base_url:
-        return {}
-    try:
-        resp = requests.get(f"{base_url.rstrip('/')}/{NODE}/daily.json", timeout=TIMEOUT)
-        data = resp.json() if resp.ok else None
-    except (requests.RequestException, ValueError) as exc:
-        log.warning("Could not read donation baseline: %s", exc)
-        return {}
+    data = fetch_json(base_url, f"{NODE}/daily")
     return data if isinstance(data, dict) else {}
 
 
@@ -325,15 +365,19 @@ def run(argv: list[str] | None = None) -> int:
             log.error("IP rotation failed: %s", exc)
             return 1
 
-    tags = site_tags()
+    listed = tags_from_list(fetch_json(base_url, "admin/clans"))
+    tags = listed or site_tags()
     if not tags:
-        log.error("SITE_CLAN_TAGS missing: add it under Settings > Secrets and variables > Actions.")
+        log.error("No clans: the site's clan list could not be read, and there is no SITE_CLAN_TAGS secret as a backup.")
         return 1
     mask_tags(tags)
+    log.info("clans from %s: %s", "the site's list" if listed else "the SITE_CLAN_TAGS backup", len(tags))
     update, failed = build_update(token, tags, fetch_daily(base_url), league_icons=fetch_league_icons(token))
     if not update:
         log.error("No clan data fetched (%s/%s failed).", failed, len(tags))
         return 1
+    if listed:
+        update.update(switched_off(fetch_json(base_url, f"{NODE}/clans"), tags))
     if args.dry_run:
         print(json.dumps(update, indent=2, ensure_ascii=False))
     else:

@@ -2,8 +2,8 @@ name: Site Sync
 
 # Copies live clan data (level, war league, members' ranked league, donations)
 # from the Clash of Clans API into the website's Firebase (admin/clan_live).
-# Clan tags come from the SITE_CLAN_TAGS secret. Writes nothing back to this
-# repo and saves no artifacts.
+# The clans are the ones switched on in the website's admin; the SITE_CLAN_TAGS secret
+# is only a backup. Writes nothing back to this repo and saves no artifacts.
 
 # The Site runner does this every 15 minutes. This workflow is for a run by hand:
 # GitHub's own schedule started it hours late or not at all.
@@ -31,12 +31,11 @@ jobs:
           HAS_URL: ${{ secrets.FIREBASE_DATABASE_URL != '' }}
           HAS_EMAIL: ${{ secrets.COC_EMAIL != '' }}
           HAS_PASSWORD: ${{ secrets.COC_PASSWORD != '' }}
-          HAS_TAGS: ${{ secrets.SITE_CLAN_TAGS != '' }}
         run: |
-          if [ "$HAS_URL" = true ] && [ "$HAS_EMAIL" = true ] && [ "$HAS_PASSWORD" = true ] && [ "$HAS_TAGS" = true ]; then
+          if [ "$HAS_URL" = true ] && [ "$HAS_EMAIL" = true ] && [ "$HAS_PASSWORD" = true ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::Add FIREBASE_DATABASE_URL, SITE_CLAN_TAGS, COC_EMAIL and COC_PASSWORD under Settings > Secrets and variables > Actions. Not syncing."
+            echo "::notice::Add FIREBASE_DATABASE_URL, COC_EMAIL and COC_PASSWORD under Settings > Secrets and variables > Actions. Not syncing."
             echo "ok=false" >> "$GITHUB_OUTPUT"
           fi
 
