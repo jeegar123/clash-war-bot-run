@@ -2,6 +2,7 @@
 // admin's jobs the moment a button is pressed. It also updates the live data of all
 // clan players every hour, and the war of the Side War page every 5 minutes while that
 // page is on. Ends at RUN_UNTIL (unix seconds).
+import { clearLookups } from './clan-attacks.js';
 import { createJobs } from './jobs.js';
 import { clashClient } from './lib/clash.js';
 import { getClashToken } from './lib/clashToken.js';
@@ -45,6 +46,7 @@ const hourly = (async () => {
       const run = async (progress) => playersLive({ db, clash: clashClient(await getToken()), progress, stopped });
       if (!await runJob({ name: 'players-live', db, log: logLine, run }).catch(() => false)) token = null;
     }
+    await clearLookups(db).catch(() => {}); // tried again in a minute
     for (let i = 0; i < 30 && !stopped(); i++) await sleep(2000);
   }
 })().catch((err) => logLine(err.message));

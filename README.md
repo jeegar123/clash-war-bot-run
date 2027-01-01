@@ -31,9 +31,11 @@ all clan players every hour and, while the Side War page is on, copies that clan
 every 5 minutes. The hourly update also saves which members were active that day, for
 the Activity tab of Clan Details; days older than 90 are removed. When the game gets a
 new achievement, the log names it once per run: `jobs/lib/clanActivity.js` has the list
-of those that count as activity, and a name can be added there at any time. It needs the
+of those that count as activity, and a name can be added there at any time. For another clan
+that is opened in that tab it reads the battle logs of the members (`clan-attacks`); the
+answer is deleted as soon as the page has read it. It needs the
 `FIREBASE_SERVICE_ACCOUNT` secret. To start it by hand: **Actions > Site runner > Run
-workflow**. While it is offline the buttons use Site Jobs.
+workflow**. While it is offline the buttons use Site Jobs, except `clan-attacks`.
 
 ## Site Jobs
 

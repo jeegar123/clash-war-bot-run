@@ -5,10 +5,11 @@
 // Everything is in admin_data/clan_activity, and nothing here writes or deletes outside it:
 //   days/<YYYY-MM-DD>/<clan>          { active, members, checks } (checks: full hourly looks)
 //   who/<YYYY-MM-DD>/<clan>/<player>  1 active, 0 in the clan but not seen
-//   players/<player>                  name, clan, first and last activity, last numbers
+//   players/<player>                  name, clan, first and last activity, last numbers, last attack (log)
 //   pruned_on                         the day old data was last removed
 // Days are India days. Only the last KEEP_DAYS stay.
 import { createHash } from 'node:crypto';
+import { attackSummary } from './attackLog.js';
 import { apiTime } from './playerLive.js';
 import { logLine, tagToKey } from './util.js';
 
@@ -150,6 +151,8 @@ export async function saveActivity({ db, looks, wars = [], complete = true, now 
       at: now,
       first_at: last?.first_at ?? now,
       active_at: Math.max(last?.active_at ?? 0, ...days.values()) || null,
+      // Not read this time: the last one stays, with the time it was read.
+      log: battles ? attackSummary(battles, now) : last?.log ?? null,
     };
   });
 

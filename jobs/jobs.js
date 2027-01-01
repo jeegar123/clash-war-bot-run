@@ -1,6 +1,7 @@
 // Every server job and what it needs. Used by run.js (one job, then exit) and
 // listen.js (stays online).
 import { addPlayer } from './add-player.js';
+import { clanAttacks } from './clan-attacks.js';
 import { clashClient } from './lib/clash.js';
 import { getClashToken } from './lib/clashToken.js';
 import { sheetsClient } from './lib/sheets.js';
@@ -13,5 +14,6 @@ export const createJobs = (getToken = getClashToken) => ({
   'refresh-clans': async (context) => refreshClans({ ...context, clash: clashClient(await getToken()) }),
   'add-player': async (context) => addPlayer({ ...context, clash: clashClient(await getToken()) }),
   'player-live': async (context) => playerLive({ ...context, clash: getToken().then((token) => clashClient(token)) }),
+  'clan-attacks': async (context) => clanAttacks({ ...context, clash: getToken().then((token) => clashClient(token)) }),
   'sync-sheets': async (context) => syncSheets({ ...context, sheets: await sheetsClient() }),
 });

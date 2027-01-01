@@ -12,6 +12,7 @@ const INPUTS = {
   'sync-sheets': { period: /^(?:|new|20\d{2}_\d{1,2}(?:_\d{1,2})?)$/ },
   'add-player': { tag: TAG, clan_id: /^[1-9]\d{0,8}$/ },
   'player-live': { tag: TAG },
+  'clan-attacks': { tag: TAG },
 };
 
 /** { name, inputs }, or null when it is not a request we know. */
@@ -26,12 +27,14 @@ export function readRequest(value) {
   return { name, inputs };
 }
 
-// Lookups only write their own player, so they never wait. The other jobs change the
-// same lists and run one after another.
-const laneOf = (name) => (name === 'player-live' ? 'lookups' : 'changes');
+// Lookups only write their own player or clan, so they never wait for the other jobs,
+// which change the same lists and run one after another.
+const LANES = { 'player-live': 'lookups', 'clan-attacks': 'clans' };
+const laneOf = (name) => LANES[name] ?? 'changes';
+const MAX_CLANS = 3; // one clan is about 50 requests to the game
 
 export function createRunner({ db, jobs, onFailed = () => {}, now = Date.now, log }) {
-  const lanes = { lookups: [], changes: [] };
+  const lanes = { lookups: [], clans: [], changes: [] };
   const working = {};
   let closed = false;
 
@@ -61,6 +64,8 @@ export function createRunner({ db, jobs, onFailed = () => {}, now = Date.now, lo
         const same = (other) => JSON.stringify(other) === JSON.stringify(request);
         if (lanes[lane].some(same)) continue;
         lanes[lane].push(request);
+        // The page that asked first has most likely moved on. The one at work stays.
+        if (lane === 'clans' && lanes.clans.length > MAX_CLANS) lanes.clans.splice(1, 1);
         if (lanes[lane].length > 1 && lanes[lane][0].name !== request.name) {
           await db.update({ [`admin_data/jobs/${request.name}`]: {
             status: 'queued', message: 'Waiting for another job to finish', done: 0, total: 0, updated_at: now(),
@@ -72,7 +77,7 @@ export function createRunner({ db, jobs, onFailed = () => {}, now = Date.now, lo
     // Takes no more requests. Resolves when the running jobs are done.
     async close() {
       closed = true;
-      while (working.lookups || working.changes) await new Promise((resolve) => { setTimeout(resolve, 200); });
+      while (Object.values(working).some(Boolean)) await new Promise((resolve) => { setTimeout(resolve, 200); });
     },
   };
 }
