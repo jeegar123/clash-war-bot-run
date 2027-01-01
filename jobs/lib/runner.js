@@ -13,6 +13,7 @@ const INPUTS = {
   'add-player': { tag: TAG, clan_id: /^[1-9]\d{0,8}$/ },
   'player-live': { tag: TAG },
   'clan-attacks': { tag: TAG },
+  'clan-cwl': { tag: TAG },
 };
 
 /** { name, inputs }, or null when it is not a request we know. */
@@ -29,7 +30,7 @@ export function readRequest(value) {
 
 // Lookups only write their own player or clan, so they never wait for the other jobs,
 // which change the same lists and run one after another.
-const LANES = { 'player-live': 'lookups', 'clan-attacks': 'clans' };
+const LANES = { 'player-live': 'lookups', 'clan-attacks': 'clans', 'clan-cwl': 'clans' };
 const laneOf = (name) => LANES[name] ?? 'changes';
 const MAX_CLANS = 3; // one clan is about 50 requests to the game
 

@@ -34,9 +34,16 @@ the Activity tab of Clan Details; days older than 90 are removed. When the game 
 new achievement, the log names it once per run: `jobs/lib/clanActivity.js` has the list
 of those that count as activity, and a name can be added there at any time. For another clan
 that is opened in that tab it reads the battle logs of the members (`clan-attacks`); the
-answer is deleted as soon as the page has read it. It needs the
+answer is deleted as soon as the page has read it.
+
+While a CWL runs it also copies the CWL group of every clan in the clan list every 5
+minutes, for the Current CWL page: the 8 clans with their players, and every war with both
+lineups (`jobs/cwl-live.js`). A finished war is read once. It writes only below
+`admin_data/cwl_live`, never to rosters or CWL settings, and keeps only the newest season.
+Another clan is read when it is searched there (`clan-cwl`), and that answer is deleted
+again. It needs the
 `FIREBASE_SERVICE_ACCOUNT` secret. To start it by hand: **Actions > Site runner > Run
-workflow**. While it is offline the buttons use Site Jobs, except `clan-attacks`.
+workflow**. While it is offline the buttons use Site Jobs, except `clan-attacks` and `clan-cwl`.
 
 ## Site Jobs
 

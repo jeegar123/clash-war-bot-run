@@ -9,9 +9,9 @@ const AT_ONCE = 4;
 const KEEP_MS = 2 * 60 * 1000;
 
 /** Deletes answers that nobody read. They can only be there if the page was closed. */
-export async function clearLookups(db, now = Date.now()) {
-  const old = Object.entries((await db.get(LOOKUPS)) || {}).filter(([, v]) => !(now - v?.at < KEEP_MS));
-  if (old.length) await db.update(Object.fromEntries(old.map(([key]) => [`${LOOKUPS}/${key}`, null])));
+export async function clearLookups(db, now = Date.now(), place = LOOKUPS) {
+  const old = Object.entries((await db.get(place)) || {}).filter(([, v]) => !(now - v?.at < KEEP_MS));
+  if (old.length) await db.update(Object.fromEntries(old.map(([key]) => [`${place}/${key}`, null])));
 }
 
 // No tag or name in the messages: they stay in admin_data/jobs.

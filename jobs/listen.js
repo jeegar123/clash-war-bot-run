@@ -1,8 +1,10 @@
 // Entry point for .github/workflows/site-runner.yml: stays online and starts the
 // admin's jobs the moment a button is pressed. It also updates the live data of all
-// clan players every hour, and the war of the Side War page every 5 minutes while that
-// page is on. Ends at RUN_UNTIL (unix seconds).
+// clan players every hour, the CWL groups of our clans every 5 minutes while a CWL runs, and
+// the war of the Side War page every 5 minutes while that page is on. Ends at RUN_UNTIL (unix seconds).
 import { clearLookups } from './clan-attacks.js';
+import { CWL_LOOKUPS } from './clan-cwl.js';
+import { cwlWatch } from './cwl-live.js';
 import { createJobs } from './jobs.js';
 import { clashClient } from './lib/clash.js';
 import { getClashToken } from './lib/clashToken.js';
@@ -47,23 +49,26 @@ const hourly = (async () => {
       if (!await runJob({ name: 'players-live', db, log: logLine, run }).catch(() => false)) token = null;
     }
     await clearLookups(db).catch(() => {}); // tried again in a minute
+    await clearLookups(db, Date.now(), CWL_LOOKUPS).catch(() => {});
     for (let i = 0; i < 30 && !stopped(); i++) await sleep(2000);
   }
 })().catch((err) => logLine(err.message));
 
-// Looks at the settings every 30 seconds, so a change shows up soon.
-const sideWar = (async () => {
+// Asks every 30 seconds whether something is due, so a change shows up soon.
+const watching = async (name, watch) => {
   let used = null;
-  const look = sideWarWatch({ db, getClash: async () => clashClient(await (used = getToken())) });
+  const look = watch({ db, getClash: async () => clashClient(await (used = getToken())) });
   while (!end.signal.aborted) {
     await look().catch((err) => {
-      logLine(`Side war: ${err.message}`);
+      logLine(`${name}: ${err.message}`);
       // The key was refused. Another loop may already have replaced it.
       if ((err.status === 401 || err.status === 403) && token === used) token = null;
     });
     for (let i = 0; i < 15 && !end.signal.aborted; i++) await sleep(2000);
   }
-})().catch((err) => logLine(err.message));
+};
+const sideWar = watching('Side war', sideWarWatch);
+const cwl = watching('CWL', cwlWatch);
 
 let turn = Promise.resolve();
 const drain = () => { turn = turn.then(() => runner.drain()).catch((err) => logLine(err.message)); };
@@ -73,6 +78,6 @@ while (!end.signal.aborted) {
   if (!end.signal.aborted) await sleep(2000);
 }
 await turn;
-await Promise.all([runner.close(), hourly, sideWar]);
+await Promise.all([runner.close(), hourly, sideWar, cwl]);
 logLine('Done.');
 process.exit(0);
