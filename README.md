@@ -26,7 +26,7 @@ can be public.
 ## Site Runner
 
 Stays online like the bot. It starts the website admin's jobs as soon as a button is
-pressed, copies live clan data to the site every 15 minutes (for the clans that are switched on in
+pressed, copies live clan data to the site every 15 minutes (for the clans in the clan list of
 the website's admin; the `SITE_CLAN_TAGS` secret is only a backup), updates the live data of
 all clan players every hour and, while the Side War page is on, copies that clan's war
 every 5 minutes. The hourly update also saves which members were active that day, for

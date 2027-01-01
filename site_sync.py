@@ -11,7 +11,8 @@ Clash API key onto the runner IP. Writes one bot-owned node:
 
 Keys are tags with '#' replaced by '_' (same as the site's tagToKey).
 
-Which clans: the site's own clan list (admin/clans), the ones that are switched on.
+Which clans: the active ones of the site's own clan list (admin/clans), also when they
+are hidden from the website, because CWL Rosters needs to know who is in them.
 The SITE_CLAN_TAGS secret is only the backup for when that list cannot be read.
 
 The site's Laravel "Sync to Firebase" button rewrites admin/clans, so this data
@@ -72,7 +73,7 @@ MAX_CLANS = 30
 
 
 def tags_from_list(node: Any) -> list[str]:
-    """Tags of the clans that are switched on in admin/clans, in the site's order.
+    """Tags of the active clans in admin/clans, in the site's order.
 
     Firebase returns the rows as a list with holes or as an object. The tags end up
     in URLs, database paths and log masks, so anything that is not a tag is left out.
@@ -101,14 +102,6 @@ def fetch_json(base_url: str, path: str) -> Any:
     except (requests.RequestException, ValueError) as exc:
         log.warning("Could not read %s: %s", path, type(exc).__name__)
         return None
-
-
-def switched_off(stored: Any, tags: list[str]) -> dict[str, None]:
-    """Removes what is stored of clans that left the list, so no page takes old numbers
-    or an old member list for the current ones. A clan that only failed now stays."""
-    wanted = {tag_key(tag) for tag in tags}
-    gone = [key for key in (stored if isinstance(stored, dict) else {}) if key not in wanted]
-    return {f"{part}/{key}": None for key in gone for part in ("clans", "members")}
 
 
 def mask_tags(tags: list[str]) -> None:
@@ -376,8 +369,6 @@ def run(argv: list[str] | None = None) -> int:
     if not update:
         log.error("No clan data fetched (%s/%s failed).", failed, len(tags))
         return 1
-    if listed:
-        update.update(switched_off(fetch_json(base_url, f"{NODE}/clans"), tags))
     if args.dry_run:
         print(json.dumps(update, indent=2, ensure_ascii=False))
     else:

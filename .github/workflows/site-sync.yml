@@ -2,7 +2,7 @@ name: Site Sync
 
 # Copies live clan data (level, war league, members' ranked league, donations)
 # from the Clash of Clans API into the website's Firebase (admin/clan_live).
-# The clans are the ones switched on in the website's admin; the SITE_CLAN_TAGS secret
+# The clans come from the clan list of the website's admin; the SITE_CLAN_TAGS secret
 # is only a backup. Writes nothing back to this repo and saves no artifacts.
 
 # The Site runner does this every 15 minutes. This workflow is for a run by hand:
