@@ -75,9 +75,9 @@ describe('readCwl', () => {
   });
   it('tells no group, a search, an old group and a private one from a problem', async () => {
     const answers = (cwlGroup) => read({ ...game(0, []), cwlGroup });
-    expect(await answers(async () => { throw fail(404); })).toEqual({ state: 'none' });
-    expect(await answers(async () => ({ state: 'notInWar' }))).toEqual({ state: 'none' });
-    expect(await answers(async () => group(7, { season: '2026-12', state: 'ended' }))).toEqual({ state: 'none' });
+    expect(await answers(async () => { throw fail(404); })).toEqual({ state: 'none', why: 'unknown' });
+    expect(await answers(async () => ({ state: 'notInWar' }))).toEqual({ state: 'none', why: 'empty' });
+    expect(await answers(async () => group(7, { season: '2026-12', state: 'ended' }))).toEqual({ state: 'none', why: 'old', season: '2026-12' });
     expect(await answers(async () => { throw fail(403); })).toEqual({ state: 'private' });
     await expect(answers(async () => { throw fail(503); })).rejects.toMatchObject({ status: 503 });
     await expect(read({ ...game(0, []), cwlGroup: async () => { throw fail(403); }, clan: async () => { throw fail(403); } })).rejects.toMatchObject({ status: 403 });
@@ -131,7 +131,7 @@ describe('cwlWatch', () => {
     const none = { ...game(0, []), cwlGroup: async () => { throw fail(404); } };
     const a = start(none, withOld);
     await a.look();
-    expect(saved(a.db)).toEqual({ status: { state: 'none', checked_at: NOW, missing: 0 } });
+    expect(saved(a.db)).toEqual({ status: { state: 'none', checked_at: NOW, missing: 0, why: 'unknown' } });
     const b = start(game(1, ['inWar']), withOld);
     await b.look();
     expect(Object.keys(saved(b.db).wars)).toEqual(['_D1W0', '_D1W1', '_D1W2', '_D1W3']);
@@ -189,7 +189,7 @@ describe('clanCwl', () => {
     await expect(run(db, { ...game(0, []), cwlGroup: async () => { throw fail(503); } })).rejects.toThrow();
     expect(place(db)).toMatchObject({ status: 'failed', message: 'The game did not answer.' });
     await run(db, { ...game(0, []), cwlGroup: async () => { throw fail(404); } });
-    expect(place(db)).toMatchObject({ status: 'completed', cwl: { status: { state: 'none' } } });
+    expect(place(db)).toMatchObject({ status: 'completed', cwl: { status: { state: 'none', why: 'unknown' } } });
     await expect(clanCwl({ db, clash: null, inputs: { tag: '!' } })).rejects.toThrow('not a valid');
   });
   it('can be asked for by the page', () => {

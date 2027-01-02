@@ -2,7 +2,7 @@
 // page deletes the answer when it has read it, and what a closed page leaves behind is deleted
 // by listen.js. Runs only in the Site runner.
 import { clearLookups } from './clan-attacks.js';
-import { readCwl } from './lib/cwlGroup.js';
+import { readCwl, statusOf } from './lib/cwlGroup.js';
 import { normalizeTag, tagToKey } from './lib/util.js';
 
 export const CWL_LOOKUPS = 'admin_data/cwl_lookup';
@@ -26,14 +26,14 @@ export async function clanCwl({ db, clash, inputs, now = Date.now }) {
       await answer({ status: 'failed', message });
       return { message, done: 0, total: 0 };
     }
-    const { state, group = null, wars = null, missing = 0 } = await readCwl({ clash: api, tag, now: now() });
+    const read = await readCwl({ clash: api, tag, now: now() });
     await answer({
       status: 'completed',
       clan: {
         tag, name: String(clan.name ?? tag), badge: clan.badgeUrls?.small ?? null,
         league: clan.warLeague ? { id: clan.warLeague.id ?? null, name: clan.warLeague.name ?? null } : null,
       },
-      cwl: { status: { state, checked_at: now(), missing }, group, wars },
+      cwl: { status: statusOf(read, now()), group: read.group ?? null, wars: read.wars ?? null },
     });
     return { message: 'Read the CWL group of a clan.', done: 1, total: 1 };
   } catch (err) {

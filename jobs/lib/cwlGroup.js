@@ -87,14 +87,16 @@ async function askGroup(clash, tag) {
   try {
     return { raw: await clash.cwlGroup(tag) };
   } catch (err) {
-    if (err.status === 404) return { state: 'none' };
+    if (err.status === 404) return { state: 'none', why: 'unknown' };
     if (err.status === 403) return { state: 'private' };
     throw err;
   }
 }
 
 /**
- * { state: 'ok', group, wars, missing } or { state: 'none' | 'private' }.
+ * { state: 'ok', group, wars, missing }, { state: 'private' } or { state: 'none', why }.
+ * why: what the game answered. 'unknown': it knows no group of this clan (404), 'empty': an
+ * answer without clans, 'old': still the group of an earlier season, which is then in season.
  * known(id): the wars that are already saved for a group. Finished ones are not asked again,
  * and one that cannot be read now stays as it was. missing: how many could not be read.
  */
@@ -107,8 +109,8 @@ export async function readCwl({ clash, tag, now, known = () => ({}) }) {
   }
   if (answer.state) return answer;
   const { raw } = answer;
-  // While the game still looks for a group there are no clans in the answer.
-  if (!raw?.clans?.length || isOldSeason(raw.season, now)) return { state: 'none' };
+  if (!raw?.clans?.length) return { state: 'none', why: 'empty' };
+  if (isOldSeason(raw.season, now)) return { state: 'none', why: 'old', season: String(raw.season) };
 
   const group = readGroup(raw);
   const saved = known(group.id);
@@ -130,3 +132,7 @@ export async function readCwl({ clash, tag, now, known = () => ({}) }) {
   });
   return { state: 'ok', group, wars, missing };
 }
+
+/** What the page is told about an answer of readCwl. */
+export const statusOf = ({ state, missing = 0, why, season }, now) => (
+  { state, checked_at: now, missing, ...(why && { why }), ...(season && { season }) });

@@ -2,7 +2,7 @@
 // page: { status, group, wars }, see lib/cwlGroup.js. Run by listen.js. It only reads the clan
 // list and writes only below that path: never rosters, CWL settings or stats.
 // Only the newest season is kept.
-import { isOldSeason, readCwl } from './lib/cwlGroup.js';
+import { isOldSeason, readCwl, statusOf } from './lib/cwlGroup.js';
 import { managedClans } from './lib/mapping.js';
 import { normalizeTag, tagToKey } from './lib/util.js';
 
@@ -23,7 +23,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** What changes in the database. saved: what this clan has there now, or null. */
 export function changesOf(path, saved, answer, now) {
-  const status = { state: answer.state, checked_at: now, missing: answer.missing ?? 0 };
+  const status = statusOf(answer, now);
   if (answer.state !== 'ok') {
     // A finished group stays to look at until its season is over.
     return isOldSeason(saved?.group?.season, now) ? { [path]: { status } } : { [`${path}/status`]: status };
