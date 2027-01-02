@@ -1,7 +1,8 @@
 // Entry point for .github/workflows/site-runner.yml: stays online and starts the
 // admin's jobs the moment a button is pressed. It also updates the live data of all
 // clan players every hour, the CWL groups of our clans every 5 minutes while a CWL runs, and
-// the war of the Side War page every 5 minutes while that page is on. Ends at RUN_UNTIL (unix seconds).
+// the war of the Side War page every 5 minutes while that page is on, and sends the war reminders.
+// Ends at RUN_UNTIL (unix seconds).
 import { clearLookups } from './clan-attacks.js';
 import { CWL_LOOKUPS } from './clan-cwl.js';
 import { cwlWatch } from './cwl-live.js';
@@ -10,9 +11,11 @@ import { clashClient } from './lib/clash.js';
 import { getClashToken } from './lib/clashToken.js';
 import { openDb } from './lib/db.js';
 import { runJob } from './lib/progress.js';
+import { pushSender } from './lib/push.js';
 import { QUEUE, createRunner } from './lib/runner.js';
 import { logLine, sleep } from './lib/util.js';
 import { nextUpdate, playersLive } from './players-live.js';
+import { remindersWatch } from './reminders.js';
 import { sideWarWatch } from './side-war.js';
 
 // While the database is open to everybody, anybody could start jobs here.
@@ -68,7 +71,10 @@ const watching = async (name, watch) => {
   }
 };
 const sideWar = watching('Side war', sideWarWatch);
-const cwl = watching('CWL', cwlWatch);
+const cwlWars = new Map(); // so that the reminders need not read the same wars again
+const cwl = watching('CWL', (o) => cwlWatch({ ...o, latest: cwlWars }));
+const send = pushSender(process.env.FIREBASE_SERVICE_ACCOUNT);
+const reminders = watching('Reminders', (o) => remindersWatch({ ...o, send, cwlWars }));
 
 let turn = Promise.resolve();
 const drain = () => { turn = turn.then(() => runner.drain()).catch((err) => logLine(err.message)); };
@@ -78,6 +84,6 @@ while (!end.signal.aborted) {
   if (!end.signal.aborted) await sleep(2000);
 }
 await turn;
-await Promise.all([runner.close(), hourly, sideWar, cwl]);
+await Promise.all([runner.close(), hourly, sideWar, cwl, reminders]);
 logLine('Done.');
 process.exit(0);

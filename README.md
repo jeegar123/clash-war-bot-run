@@ -45,6 +45,13 @@ again. It needs the
 `FIREBASE_SERVICE_ACCOUNT` secret. To start it by hand: **Actions > Site runner > Run
 workflow**. While it is offline the buttons use Site Jobs, except `clan-attacks` and `clan-cwl`.
 
+It also sends war reminders to the phones of players who asked for them on the website
+(`jobs/reminders.js`, `jobs/lib/push.js`): when battle day begins, and 3 hours before the end to
+everybody who still has an attack. It reads the regular wars every 5 minutes for that, only while
+somebody wants reminders. They go through Firebase Cloud Messaging with the key in
+`FIREBASE_SERVICE_ACCOUNT`, so there is no other secret. Phones that were not used for 90 days are
+removed.
+
 ## Site Jobs
 
 `.github/workflows/site-jobs.yml` runs the website admin's jobs: `refresh-clans`,

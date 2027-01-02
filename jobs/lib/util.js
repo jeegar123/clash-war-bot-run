@@ -73,6 +73,7 @@ export async function fetchJson(url, {
       const body = await response.json().catch(() => null);
       const detail = body?.message || body?.error?.message || body?.reason || '';
       error = new HttpError(`${label} failed: HTTP ${status}${detail ? ` (${String(detail).slice(0, 200)})` : ''}`, status);
+      error.code = [body?.error?.details].flat().find((d) => d?.errorCode)?.errorCode; // Firebase Messaging says why here
       if (status !== 429 && status < 500 && !retryOn.includes(status)) throw error;
       retryAfter = Math.min(Number(response.headers.get('retry-after')) || 0, 60);
     }

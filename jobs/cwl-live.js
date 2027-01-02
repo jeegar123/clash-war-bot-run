@@ -39,9 +39,9 @@ export function changesOf(path, saved, answer, now) {
 /**
  * Returns a function to call often: it looks every 5 minutes, and at a clan without a running
  * CWL less often. getClash is only asked when needed. Throws the first problem after all
- * clans had their turn.
+ * clans had their turn. latest: a Map this keeps filled with the wars of each clan, clanKey -> wars.
  */
-export function cwlWatch({ db, getClash, now = Date.now }) {
+export function cwlWatch({ db, getClash, now = Date.now, latest = new Map() }) {
   let looked = -Infinity;
   let kept = null; // clanKey -> what is in the database. Read once, then remembered.
   const due = new Map();
@@ -67,8 +67,13 @@ export function cwlWatch({ db, getClash, now = Date.now }) {
       kept = null; // not known what arrived
       throw err;
     }
-    if (answer.state === 'ok') kept.set(key, { group: answer.group, wars: answer.wars });
-    else if (path in updates) kept.delete(key);
+    if (answer.state === 'ok') {
+      kept.set(key, { group: answer.group, wars: answer.wars });
+      latest.set(key, answer.wars);
+    } else {
+      if (path in updates) kept.delete(key);
+      latest.delete(key);
+    }
     due.set(key, now() + restOf(answer, now()));
   }
 
@@ -82,7 +87,7 @@ export function cwlWatch({ db, getClash, now = Date.now }) {
     await load();
     const gone = [...kept.keys()].filter((key) => !tags.some((tag) => tagToKey(tag) === key));
     if (gone.length) await db.update(Object.fromEntries(gone.map((key) => [`${CWL_LIVE}/${key}`, null])));
-    gone.forEach((key) => kept.delete(key));
+    gone.forEach((key) => { kept.delete(key); latest.delete(key); });
 
     let problem = null;
     for (const tag of tags) {
